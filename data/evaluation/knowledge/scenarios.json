@@ -1,0 +1,18 @@
+{
+  "lifecycle": {
+    "tenant": "Cedar",
+    "filename": "Luggage SOP.md",
+    "field": "luggage hold duration",
+    "original": "# Luggage\nLuggage hold duration: 5 hours.\n",
+    "replacement": "# Luggage\nUpdated process follows.\nLuggage hold duration: 7 hours.\n",
+    "old_line": 2,
+    "new_line": 3
+  },
+  "isolation": {
+    "owner": "Cedar",
+    "other": "Delta",
+    "owner_account": "Mira",
+    "other_account": "Nila",
+    "field": "luggage hold duration"
+  }
+}

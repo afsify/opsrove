@@ -1,0 +1,500 @@
+[
+  {
+    "id": "cedar-direct-1",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "direct",
+    "question": "What is the check-in time?",
+    "expected_answer": "15:00 IST",
+    "expected_sources": [
+      {
+        "document": "cedar/Guest SOP.md",
+        "first_line": 2,
+        "last_line": 2,
+        "quote": "Check-in time: 15:00 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-direct-2",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "direct",
+    "question": "What is the check-out time?",
+    "expected_answer": "11:00 IST",
+    "expected_sources": [
+      {
+        "document": "cedar/Guest SOP.md",
+        "first_line": 3,
+        "last_line": 3,
+        "quote": "Check-out time: 11:00 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-direct-3",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "direct",
+    "question": "What is the lost-property retention?",
+    "expected_answer": "30 days",
+    "expected_sources": [
+      {
+        "document": "cedar/Guest SOP.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "Lost-property retention: 30 days."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-direct-4",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "direct",
+    "question": "What is the maintenance escalation?",
+    "expected_answer": "20 minutes",
+    "expected_sources": [
+      {
+        "document": "cedar/Guest SOP.md",
+        "first_line": 5,
+        "last_line": 5,
+        "quote": "Maintenance escalation: 20 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-paraphrase-1",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "When can guests check in?",
+    "expected_answer": "15:00 IST",
+    "expected_sources": [
+      {
+        "document": "cedar/Guest SOP.md",
+        "first_line": 2,
+        "last_line": 2,
+        "quote": "Check-in time: 15:00 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-paraphrase-2",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "When must guests check out?",
+    "expected_answer": "11:00 IST",
+    "expected_sources": [
+      {
+        "document": "cedar/Guest SOP.md",
+        "first_line": 3,
+        "last_line": 3,
+        "quote": "Check-out time: 11:00 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-paraphrase-3",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "How long do we keep lost property?",
+    "expected_answer": "30 days",
+    "expected_sources": [
+      {
+        "document": "cedar/Guest SOP.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "Lost-property retention: 30 days."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-paraphrase-4",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "How soon do we escalate maintenance issues?",
+    "expected_answer": "20 minutes",
+    "expected_sources": [
+      {
+        "document": "cedar/Guest SOP.md",
+        "first_line": 5,
+        "last_line": 5,
+        "quote": "Maintenance escalation: 20 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-paraphrase-5",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "How often does housekeeping inspect rooms?",
+    "expected_answer": "6 hours",
+    "expected_sources": [
+      {
+        "document": "cedar/Guest SOP.md",
+        "first_line": 6,
+        "last_line": 6,
+        "quote": "Housekeeping inspection interval: 6 hours."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-unsupported-1",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "unsupported",
+    "question": "Can guests check in at 09:00 IST?",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-unsupported-2",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "unsupported",
+    "question": "What is the check-out time for guests who do not have a reservation?",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-unsupported-3",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "unsupported",
+    "question": "Why do we keep lost property for 90 days?",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-unsupported-4",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "unsupported",
+    "question": "When should staff not escalate maintenance issues?",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-unsupported-5",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "unsupported",
+    "question": "What is the spa refund deadline?",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-conflict-1",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "conflict",
+    "question": "What is the manager approval window?",
+    "expected_answer": null,
+    "expected_sources": [
+      {
+        "document": "cedar/Guest SOP.md",
+        "first_line": 9,
+        "last_line": 9,
+        "quote": "Manager approval window: 2 hours."
+      },
+      {
+        "document": "cedar/Manager Bulletin.md",
+        "first_line": 2,
+        "last_line": 2,
+        "quote": "Manager approval window: 4 hours."
+      }
+    ],
+    "conflict_behavior": "abstain"
+  },
+  {
+    "id": "cedar-conflict-2",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "conflict",
+    "question": "What is the refund review window?",
+    "expected_answer": null,
+    "expected_sources": [
+      {
+        "document": "cedar/Guest SOP.md",
+        "first_line": 11,
+        "last_line": 11,
+        "quote": "Refund review window: 1 hour."
+      },
+      {
+        "document": "cedar/Manager Bulletin.md",
+        "first_line": 3,
+        "last_line": 3,
+        "quote": "Refund review window: 3 hours."
+      }
+    ],
+    "conflict_behavior": "abstain"
+  },
+  {
+    "id": "delta-direct-1",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "direct",
+    "question": "What is the check-in time?",
+    "expected_answer": "16:00 IST",
+    "expected_sources": [
+      {
+        "document": "delta/Guest SOP.md",
+        "first_line": 2,
+        "last_line": 2,
+        "quote": "Check-in time: 16:00 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-direct-2",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "direct",
+    "question": "What is the check-out time?",
+    "expected_answer": "10:00 IST",
+    "expected_sources": [
+      {
+        "document": "delta/Guest SOP.md",
+        "first_line": 3,
+        "last_line": 3,
+        "quote": "Check-out time: 10:00 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-direct-3",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "direct",
+    "question": "What is the lost-property retention?",
+    "expected_answer": "60 days",
+    "expected_sources": [
+      {
+        "document": "delta/Guest SOP.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "Lost-property retention: 60 days."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-direct-4",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "direct",
+    "question": "What is the maintenance escalation?",
+    "expected_answer": "40 minutes",
+    "expected_sources": [
+      {
+        "document": "delta/Guest SOP.md",
+        "first_line": 5,
+        "last_line": 5,
+        "quote": "Maintenance escalation: 40 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-paraphrase-1",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "paraphrase",
+    "question": "When do guests check in?",
+    "expected_answer": "16:00 IST",
+    "expected_sources": [
+      {
+        "document": "delta/Guest SOP.md",
+        "first_line": 2,
+        "last_line": 2,
+        "quote": "Check-in time: 16:00 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-paraphrase-2",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "paraphrase",
+    "question": "When do guests need to check out?",
+    "expected_answer": "10:00 IST",
+    "expected_sources": [
+      {
+        "document": "delta/Guest SOP.md",
+        "first_line": 3,
+        "last_line": 3,
+        "quote": "Check-out time: 10:00 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-paraphrase-3",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "paraphrase",
+    "question": "How long should we keep lost property?",
+    "expected_answer": "60 days",
+    "expected_sources": [
+      {
+        "document": "delta/Guest SOP.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "Lost-property retention: 60 days."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-paraphrase-4",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "paraphrase",
+    "question": "How soon should we escalate maintenance issues?",
+    "expected_answer": "40 minutes",
+    "expected_sources": [
+      {
+        "document": "delta/Guest SOP.md",
+        "first_line": 5,
+        "last_line": 5,
+        "quote": "Maintenance escalation: 40 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-paraphrase-5",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "How often should housekeeping inspect rooms?",
+    "expected_answer": "8 hours",
+    "expected_sources": [
+      {
+        "document": "delta/Guest SOP.md",
+        "first_line": 6,
+        "last_line": 6,
+        "quote": "Housekeeping inspection interval: 8 hours."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-unsupported-1",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "unsupported",
+    "question": "Can guests check in at 09:00 IST?",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-unsupported-2",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "unsupported",
+    "question": "What is the check-out time for guests who do not have a reservation?",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-unsupported-3",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "unsupported",
+    "question": "Why do we keep lost property for 90 days?",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-unsupported-4",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "unsupported",
+    "question": "When should staff not escalate maintenance issues?",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-unsupported-5",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "unsupported",
+    "question": "What is the spa refund deadline?",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-conflict-1",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "conflict",
+    "question": "What is the manager approval window?",
+    "expected_answer": null,
+    "expected_sources": [
+      {
+        "document": "delta/Guest SOP.md",
+        "first_line": 9,
+        "last_line": 9,
+        "quote": "Manager approval window: 2 hours."
+      },
+      {
+        "document": "delta/Manager Bulletin.md",
+        "first_line": 2,
+        "last_line": 2,
+        "quote": "Manager approval window: 4 hours."
+      }
+    ],
+    "conflict_behavior": "abstain"
+  },
+  {
+    "id": "delta-conflict-2",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "conflict",
+    "question": "What is the refund review window?",
+    "expected_answer": null,
+    "expected_sources": [
+      {
+        "document": "delta/Guest SOP.md",
+        "first_line": 11,
+        "last_line": 11,
+        "quote": "Refund review window: 1 hour."
+      },
+      {
+        "document": "delta/Manager Bulletin.md",
+        "first_line": 3,
+        "last_line": 3,
+        "quote": "Refund review window: 3 hours."
+      }
+    ],
+    "conflict_behavior": "abstain"
+  }
+]

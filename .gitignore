@@ -1,0 +1,122 @@
+# Public portfolio allowlist. New paths stay local until explicitly reviewed.
+# Local credentials, .env files, databases, cluster, binaries, ZIPs, logs,
+# caches, virtualenv, node_modules, builds and generated receipts stay ignored.
+*
+!/backend/
+!/backend/app/
+!/backend/app/core/
+!/backend/app/modules/
+!/backend/app/modules/knowledge/
+!/backend/app/platform/
+!/backend/migrations/
+!/data/
+!/data/evaluation/
+!/data/evaluation/knowledge/
+!/data/evaluation/knowledge/cedar/
+!/data/evaluation/knowledge/delta/
+!/data/evaluation/knowledge_challenge/
+!/data/evaluation/knowledge_challenge/cedar/
+!/data/evaluation/knowledge_challenge/delta/
+!/data/evaluation/knowledge_holdout/
+!/data/evaluation/knowledge_holdout/Cedar/
+!/data/evaluation/knowledge_holdout/Delta/
+!/docs/
+!/frontend/
+!/frontend/src/
+!/frontend/src/features/
+!/frontend/src/features/knowledge/
+!/frontend/src/features/platform/
+!/samples/
+!/tests/
+
+# Reviewed files
+!/.gitignore
+!/README.md
+!/backend/app/__init__.py
+!/backend/app/core/__init__.py
+!/backend/app/core/auth.py
+!/backend/app/core/db.py
+!/backend/app/core/roles.py
+!/backend/app/main.py
+!/backend/app/modules/knowledge/__init__.py
+!/backend/app/modules/knowledge/service.py
+!/backend/app/platform/__init__.py
+!/backend/app/platform/access.py
+!/backend/migrations/001.sql
+!/backend/migrations/002_credentials.sql
+!/backend/migrations/003_runtime_grants.sql
+!/backend/migrations/004_knowledge_rls.sql
+!/backend/migrations/005_subscription_rls.sql
+!/data/evaluation/knowledge/cedar/Guest\ SOP.md
+!/data/evaluation/knowledge/cedar/Manager\ Bulletin.md
+!/data/evaluation/knowledge/delta/Guest\ SOP.md
+!/data/evaluation/knowledge/delta/Manager\ Bulletin.md
+!/data/evaluation/knowledge/questions.json
+!/data/evaluation/knowledge/scenarios.json
+!/data/evaluation/knowledge_challenge/SHA256SUMS
+!/data/evaluation/knowledge_challenge/cedar/Desk\ Operations.md
+!/data/evaluation/knowledge_challenge/cedar/Engineering\ and\ Housekeeping.md
+!/data/evaluation/knowledge_challenge/cedar/Relief\ Shift\ Notices.md
+!/data/evaluation/knowledge_challenge/delta/Desk\ Operations.md
+!/data/evaluation/knowledge_challenge/delta/Engineering\ and\ Housekeeping.md
+!/data/evaluation/knowledge_challenge/delta/Relief\ Shift\ Notices.md
+!/data/evaluation/knowledge_challenge/questions.json
+!/data/evaluation/knowledge_challenge/scenarios.json
+!/data/evaluation/knowledge_holdout/Cedar/Guest\ Operations.md
+!/data/evaluation/knowledge_holdout/Cedar/Service\ Desk\ Addendum.md
+!/data/evaluation/knowledge_holdout/Delta/Guest\ Operations.md
+!/data/evaluation/knowledge_holdout/Delta/Service\ Desk\ Addendum.md
+!/data/evaluation/knowledge_holdout/SHA256SUMS
+!/data/evaluation/knowledge_holdout/questions.json
+!/db.ps1
+!/docs/STAGE_25_HANDOFF.md
+!/docs/stage_04_rollback.sql
+!/docs/stage_05_rollback.sql
+!/docs/stage_12_scenarios.json
+!/docs/stage_12_walkthrough.mjs
+!/docs/stage_12_walkthrough.py
+!/docs/stage_15_time_controls.json
+!/docs/stage_19_scenario.json
+!/docs/stage_23_controls.json
+!/frontend/index.html
+!/frontend/package-lock.json
+!/frontend/package.json
+!/frontend/smoke-abstention.mjs
+!/frontend/smoke-evidence.mjs
+!/frontend/smoke-suggestions.mjs
+!/frontend/smoke.mjs
+!/frontend/src/features/knowledge/EvidencePanel.tsx
+!/frontend/src/features/knowledge/Knowledge.tsx
+!/frontend/src/features/knowledge/SuggestedQuestions.tsx
+!/frontend/src/features/platform/Workspace.tsx
+!/frontend/src/main.tsx
+!/frontend/src/style.css
+!/frontend/tsconfig.json
+!/provision.py
+!/requirements.lock
+!/requirements.txt
+!/samples/Cedar.md
+!/samples/Delta.txt
+!/smoke.py
+!/tests/diagnose_time_formats.py
+!/tests/evaluate_holdout.py
+!/tests/evaluate_knowledge.py
+!/tests/opsrove_fixture.py
+!/tests/qualify_first_time_knowledge.mjs
+!/tests/qualify_first_time_knowledge.py
+!/tests/qualify_markdown_fields.py
+!/tests/qualify_sop_rewording.py
+!/tests/qualify_staff_journey.mjs
+!/tests/smoke_abstention.py
+!/tests/smoke_document_preparation.mjs
+!/tests/smoke_document_questions.mjs
+!/tests/smoke_evidence.py
+!/tests/smoke_recovery.mjs
+!/tests/smoke_recovery.py
+!/tests/smoke_sop_question_hint.mjs
+!/tests/smoke_suggestions.py
+!/tests/smoke_zero_question_recovery.mjs
+!/tests/test_api.py
+!/tests/test_privileges.py
+!/tests/test_rls.py
+!/tests/test_subscription_rls.py

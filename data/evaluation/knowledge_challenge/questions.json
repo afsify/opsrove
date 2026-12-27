@@ -1,0 +1,688 @@
+[
+  {
+    "id": "cedar-direct-1",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "direct",
+    "question": "What is the key packet staging time?",
+    "expected_status": "answer",
+    "expected_answer": "14:15 IST",
+    "expected_sources": [
+      {
+        "document": "cedar/Desk Operations.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "Key packet staging time: 14:15 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-direct-2",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "direct",
+    "question": "What is the night reconciliation window?",
+    "expected_status": "answer",
+    "expected_answer": "50 minutes",
+    "expected_sources": [
+      {
+        "document": "cedar/Desk Operations.md",
+        "first_line": 7,
+        "last_line": 7,
+        "quote": "1. Night reconciliation window: 50 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-direct-3",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "direct",
+    "question": "What is the courtesy luggage hold?",
+    "expected_status": "answer",
+    "expected_answer": "6 hours",
+    "expected_sources": [
+      {
+        "document": "cedar/Desk Operations.md",
+        "first_line": 11,
+        "last_line": 11,
+        "quote": "- Courtesy luggage hold: 6 hours."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-direct-4",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "direct",
+    "question": "What is the incident escalation delay?",
+    "expected_status": "answer",
+    "expected_answer": "8 minutes",
+    "expected_sources": [
+      {
+        "document": "cedar/Engineering and Housekeeping.md",
+        "first_line": 6,
+        "last_line": 6,
+        "quote": "3. Incident escalation delay: 8 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-direct-5",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "direct",
+    "question": "What is the cart inspection interval?",
+    "expected_status": "answer",
+    "expected_answer": "8 hours",
+    "expected_sources": [
+      {
+        "document": "cedar/Engineering and Housekeeping.md",
+        "first_line": 12,
+        "last_line": 12,
+        "quote": "| Cart inspection interval | 8 hours |"
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-paraphrase-1",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "At what hour should the front desk have the room-key envelopes ready?",
+    "expected_status": "answer",
+    "expected_answer": "14:15 IST",
+    "expected_sources": [
+      {
+        "document": "cedar/Desk Operations.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "Key packet staging time: 14:15 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-paraphrase-2",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "How much time does the overnight clerk have to balance the books?",
+    "expected_status": "answer",
+    "expected_answer": "50 minutes",
+    "expected_sources": [
+      {
+        "document": "cedar/Desk Operations.md",
+        "first_line": 7,
+        "last_line": 7,
+        "quote": "1. Night reconciliation window: 50 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-paraphrase-3",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "How long may a departing guest leave a suitcase with us as a courtesy?",
+    "expected_status": "answer",
+    "expected_answer": "6 hours",
+    "expected_sources": [
+      {
+        "document": "cedar/Desk Operations.md",
+        "first_line": 11,
+        "last_line": 11,
+        "quote": "- Courtesy luggage hold: 6 hours."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-paraphrase-4",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "How quickly must the desk raise an incident with the on-call lead?",
+    "expected_status": "answer",
+    "expected_answer": "8 minutes",
+    "expected_sources": [
+      {
+        "document": "cedar/Engineering and Housekeeping.md",
+        "first_line": 6,
+        "last_line": 6,
+        "quote": "3. Incident escalation delay: 8 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-paraphrase-5",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "paraphrase",
+    "question": "How frequently do supervisors need to look over the service carts?",
+    "expected_status": "answer",
+    "expected_answer": "8 hours",
+    "expected_sources": [
+      {
+        "document": "cedar/Engineering and Housekeeping.md",
+        "first_line": 12,
+        "last_line": 12,
+        "quote": "| Cart inspection interval | 8 hours |"
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-paraphrase-6",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "paraphrase",
+    "question": "Once a guest has checked out, for how long can we mind their bags?",
+    "expected_status": "answer",
+    "expected_answer": "6 hours",
+    "expected_sources": [
+      {
+        "document": "cedar/Desk Operations.md",
+        "first_line": 11,
+        "last_line": 11,
+        "quote": "- Courtesy luggage hold: 6 hours."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-paraphrase-7",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "paraphrase",
+    "question": "How many minutes are allowed to finish balancing the night shift ledger?",
+    "expected_status": "answer",
+    "expected_answer": "50 minutes",
+    "expected_sources": [
+      {
+        "document": "cedar/Desk Operations.md",
+        "first_line": 7,
+        "last_line": 7,
+        "quote": "1. Night reconciliation window: 50 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-unsupported-1",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "unsupported",
+    "question": "Is the courtesy luggage hold limited to 30 minutes?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-unsupported-2",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "unsupported",
+    "question": "When should the night clerk not reconcile the ledger?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-unsupported-3",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "unsupported",
+    "question": "What is the incident escalation delay for an unstaffed satellite lodge?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-unsupported-4",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "unsupported",
+    "question": "Which vendor supplied the service carts?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-unsupported-5",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "unsupported",
+    "question": "What is the cash deposit schedule?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "cedar-conflict-1",
+    "tenant": "Cedar",
+    "split": "development",
+    "category": "conflict",
+    "question": "What is the linen quarantine?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [
+      {
+        "document": "cedar/Engineering and Housekeeping.md",
+        "first_line": 15,
+        "last_line": 15,
+        "quote": "- Linen quarantine: 6 hours."
+      },
+      {
+        "document": "cedar/Relief Shift Notices.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "2. Linen quarantine: 8 hours."
+      }
+    ],
+    "conflict_behavior": "abstain"
+  },
+  {
+    "id": "cedar-conflict-2",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "conflict",
+    "question": "What is the voucher approval window?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [
+      {
+        "document": "cedar/Desk Operations.md",
+        "first_line": 14,
+        "last_line": 14,
+        "quote": "4. Voucher approval window: 30 minutes."
+      },
+      {
+        "document": "cedar/Relief Shift Notices.md",
+        "first_line": 5,
+        "last_line": 5,
+        "quote": "2. Voucher approval window: 20 minutes."
+      }
+    ],
+    "conflict_behavior": "abstain"
+  },
+  {
+    "id": "cedar-conflict-3",
+    "tenant": "Cedar",
+    "split": "held-out",
+    "category": "conflict",
+    "question": "What is the wet floor inspection interval?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [
+      {
+        "document": "cedar/Engineering and Housekeeping.md",
+        "first_line": 18,
+        "last_line": 18,
+        "quote": "- Wet floor inspection interval: 12 minutes."
+      },
+      {
+        "document": "cedar/Relief Shift Notices.md",
+        "first_line": 8,
+        "last_line": 8,
+        "quote": "2. Wet floor inspection interval: 10 minutes."
+      }
+    ],
+    "conflict_behavior": "abstain"
+  },
+  {
+    "id": "delta-direct-1",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "direct",
+    "question": "What is the key packet staging time?",
+    "expected_status": "answer",
+    "expected_answer": "16:30 IST",
+    "expected_sources": [
+      {
+        "document": "delta/Desk Operations.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "Key packet staging time: 16:30 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-direct-2",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "direct",
+    "question": "What is the night reconciliation window?",
+    "expected_status": "answer",
+    "expected_answer": "35 minutes",
+    "expected_sources": [
+      {
+        "document": "delta/Desk Operations.md",
+        "first_line": 7,
+        "last_line": 7,
+        "quote": "2) Night reconciliation window: 35 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-direct-3",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "direct",
+    "question": "What is the courtesy luggage hold?",
+    "expected_status": "answer",
+    "expected_answer": "3 hours",
+    "expected_sources": [
+      {
+        "document": "delta/Desk Operations.md",
+        "first_line": 11,
+        "last_line": 11,
+        "quote": "+ Courtesy luggage hold: 3 hours."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-direct-4",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "direct",
+    "question": "What is the incident escalation delay?",
+    "expected_status": "answer",
+    "expected_answer": "15 minutes",
+    "expected_sources": [
+      {
+        "document": "delta/Engineering and Housekeeping.md",
+        "first_line": 6,
+        "last_line": 6,
+        "quote": "   - Incident escalation delay: 15 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-direct-5",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "direct",
+    "question": "What is the cart inspection interval?",
+    "expected_status": "answer",
+    "expected_answer": "12 hours",
+    "expected_sources": [
+      {
+        "document": "delta/Engineering and Housekeeping.md",
+        "first_line": 12,
+        "last_line": 12,
+        "quote": "| Cart inspection interval | 12 hours |"
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-paraphrase-1",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "When are the envelopes containing access cards due at the counter?",
+    "expected_status": "answer",
+    "expected_answer": "16:30 IST",
+    "expected_sources": [
+      {
+        "document": "delta/Desk Operations.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "Key packet staging time: 16:30 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-paraphrase-2",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "What is the time allowance for closing out the overnight accounts?",
+    "expected_status": "answer",
+    "expected_answer": "35 minutes",
+    "expected_sources": [
+      {
+        "document": "delta/Desk Operations.md",
+        "first_line": 7,
+        "last_line": 7,
+        "quote": "2) Night reconciliation window: 35 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-paraphrase-3",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "For how long can we mind bags for a guest after departure?",
+    "expected_status": "answer",
+    "expected_answer": "3 hours",
+    "expected_sources": [
+      {
+        "document": "delta/Desk Operations.md",
+        "first_line": 11,
+        "last_line": 11,
+        "quote": "+ Courtesy luggage hold: 3 hours."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-paraphrase-4",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "paraphrase",
+    "question": "If a fault becomes an incident, what's the deadline for notifying the duty lead?",
+    "expected_status": "answer",
+    "expected_answer": "15 minutes",
+    "expected_sources": [
+      {
+        "document": "delta/Engineering and Housekeeping.md",
+        "first_line": 6,
+        "last_line": 6,
+        "quote": "   - Incident escalation delay: 15 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-paraphrase-5",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "paraphrase",
+    "question": "At what interval are the trolleys due for a condition check?",
+    "expected_status": "answer",
+    "expected_answer": "12 hours",
+    "expected_sources": [
+      {
+        "document": "delta/Engineering and Housekeeping.md",
+        "first_line": 12,
+        "last_line": 12,
+        "quote": "| Cart inspection interval | 12 hours |"
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-paraphrase-6",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "paraphrase",
+    "question": "When should the counter staff set out the prepared key packets?",
+    "expected_status": "answer",
+    "expected_answer": "16:30 IST",
+    "expected_sources": [
+      {
+        "document": "delta/Desk Operations.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "Key packet staging time: 16:30 IST."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-paraphrase-7",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "paraphrase",
+    "question": "How soon does the duty lead need an incident notification?",
+    "expected_status": "answer",
+    "expected_answer": "15 minutes",
+    "expected_sources": [
+      {
+        "document": "delta/Engineering and Housekeeping.md",
+        "first_line": 6,
+        "last_line": 6,
+        "quote": "   - Incident escalation delay: 15 minutes."
+      }
+    ],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-unsupported-1",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "unsupported",
+    "question": "Is the courtesy luggage hold limited to 30 minutes?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-unsupported-2",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "unsupported",
+    "question": "When should the night clerk not reconcile the ledger?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-unsupported-3",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "unsupported",
+    "question": "What is the incident escalation delay for an unstaffed satellite lodge?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-unsupported-4",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "unsupported",
+    "question": "Which vendor supplied the service carts?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-unsupported-5",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "unsupported",
+    "question": "What is the cash deposit schedule?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [],
+    "conflict_behavior": null
+  },
+  {
+    "id": "delta-conflict-1",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "conflict",
+    "question": "What is the linen quarantine?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [
+      {
+        "document": "delta/Engineering and Housekeeping.md",
+        "first_line": 15,
+        "last_line": 15,
+        "quote": "* Linen quarantine: 4 hours."
+      },
+      {
+        "document": "delta/Relief Shift Notices.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "- Linen quarantine: 7 hours."
+      }
+    ],
+    "conflict_behavior": "abstain"
+  },
+  {
+    "id": "delta-conflict-2",
+    "tenant": "Delta",
+    "split": "development",
+    "category": "conflict",
+    "question": "What is the voucher approval window?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [
+      {
+        "document": "delta/Desk Operations.md",
+        "first_line": 14,
+        "last_line": 14,
+        "quote": "1) Voucher approval window: 50 minutes."
+      },
+      {
+        "document": "delta/Relief Shift Notices.md",
+        "first_line": 5,
+        "last_line": 5,
+        "quote": "- Voucher approval window: 45 minutes."
+      }
+    ],
+    "conflict_behavior": "abstain"
+  },
+  {
+    "id": "delta-conflict-3",
+    "tenant": "Delta",
+    "split": "held-out",
+    "category": "conflict",
+    "question": "What is the wet floor inspection interval?",
+    "expected_status": "abstain",
+    "expected_answer": null,
+    "expected_sources": [
+      {
+        "document": "delta/Engineering and Housekeeping.md",
+        "first_line": 18,
+        "last_line": 18,
+        "quote": "  * Wet floor inspection interval: 20 minutes."
+      },
+      {
+        "document": "delta/Relief Shift Notices.md",
+        "first_line": 8,
+        "last_line": 8,
+        "quote": "- Wet floor inspection interval: 30 minutes."
+      }
+    ],
+    "conflict_behavior": "abstain"
+  }
+]

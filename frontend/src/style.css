@@ -1,0 +1,256 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  background: #f3f4ed;
+  color: #153831;
+  font: 16px/1.55 system-ui;
+}
+main {
+  width: min(1150px, 92%);
+  margin: auto;
+  padding-bottom: 60px;
+}
+header,
+nav,
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 14px 0;
+  border-bottom: 1px solid #ccd8cc;
+}
+header {
+  margin-bottom: 36px;
+}
+strong {
+  font-size: 26px;
+  letter-spacing: -1.5px;
+  margin-right: auto;
+}
+small {
+  font: 700 12px monospace;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+fieldset {
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+section,
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
+  gap: 20px;
+  margin: 26px 0;
+  align-items: start;
+}
+.hero,
+#signin {
+  align-items: center;
+  padding: 4% 0;
+  gap: 6%;
+}
+h1 {
+  font-size: clamp(42px, 6vw, 82px);
+  letter-spacing: -0.067em;
+  line-height: 1.02;
+  margin: 20px 0 30px;
+}
+em {
+  font-family: Georgia;
+  color: #16745f;
+}
+h2 {
+  line-height: 1.18;
+  letter-spacing: -0.04em;
+}
+article,
+form {
+  background: white;
+  padding: clamp(18px, 3vw, 38px);
+  border-radius: 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+article {
+  border: 1px solid #dbe1d7;
+}
+.sample {
+  background:
+    radial-gradient(circle at 100% 0, #276f60, transparent 60%), #0e3934;
+  color: white;
+  padding: 10%;
+  box-shadow: 0 14px 0 #c4eab0;
+  transform: rotate(1deg);
+}
+.sample h2 {
+  font-size: 32px;
+}
+blockquote {
+  background: #daf5c4;
+  border-radius: 10px;
+  color: #183e34;
+  padding: 18px;
+  margin: 28px 0;
+}
+button,
+input,
+select,
+textarea,
+a {
+  font: inherit;
+  padding: 10px 14px;
+  border-radius: 10px;
+  max-width: 100%;
+  border: 1px solid #bbc9bc;
+}
+button,
+a {
+  background: #153831;
+  color: white;
+  cursor: pointer;
+  text-decoration: none;
+  display: inline-block;
+  border: 0;
+  font-weight: 600;
+}
+button:hover,
+a:hover,
+[aria-pressed="true"] {
+  background: #bbef89;
+  color: #153831;
+}
+button:disabled {
+  opacity: 0.5;
+}
+form {
+  display: grid;
+  gap: 12px;
+}
+article form {
+  padding: 14px 0;
+}
+.row {
+  justify-content: space-between;
+}
+pre,
+p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+aside,
+progress {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #ffdfc4;
+  padding: 12px;
+}
+nav {
+  margin-bottom: 20px;
+}
+@media (max-width: 730px) {
+  .hero,
+  #signin {
+    gap: 28px;
+  }
+  .sample {
+    transform: none;
+  }
+  header small {
+    display: none;
+  }
+}
+
+#signin label {
+  display: grid;
+  gap: 5px;
+  font-weight: 600;
+}
+#signin form {
+  box-shadow: 0 10px 30px #15383112;
+  border: 1px solid #c8dacf;
+}
+#signin input {
+  width: 100%;
+  min-width: 0;
+}
+#signin span {
+  font-size: 0.88rem;
+  color: #49665b;
+}
+#signin input:focus-visible {
+  outline: 3px solid #73c998;
+}
+
+.suggested-questions ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+.suggested-questions li {
+  min-width: 0;
+  max-width: 100%;
+}
+.suggested-questions button {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.evidence-panel {
+  display: block;
+  border: 1px solid currentColor;
+  border-radius: 0.75rem;
+  padding: 1rem;
+  margin: 1rem 0;
+}
+.evidence-panel header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.evidence-quote, .evidence-lines li {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.evidence-lines {
+  list-style: none;
+  padding: 0;
+}
+.evidence-lines li {
+  display: grid;
+  grid-template-columns: 3ch minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.25rem;
+}
+.evidence-lines .cited-line {
+  border-inline-start: 3px solid currentColor;
+  font-weight: 600;
+}
+.evidence-lines mark {
+  background: transparent;
+  color: inherit;
+}
+.inline-citation {
+  margin-inline-end: 0.35rem;
+  padding: 0.1rem 0.5rem;
+}
+
+.question-recovery {
+  margin-block: 1rem;
+  padding: 0.75rem 1rem;
+  border-inline-start: 3px solid currentColor;
+}
+.question-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}

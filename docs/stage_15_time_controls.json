@@ -1,0 +1,171 @@
+{
+  "filename": "Juniper Quay.md",
+  "organization": "Cedar",
+  "question": "What is the terrace opening time?",
+  "template": "# Juniper Quay Hotel\n\nAll clock readings in this policy use property-local time.\n\n## Daily operations\nTerrace opening time: {time}.\n",
+  "source_line": 6,
+  "expected_support_basis": "A source-supported control has one interpretable property-local clock reading. Invalid hours or minutes, alternative times, approximate times or unresolved qualifiers do not support one exact opening time.",
+  "cases": [
+    {
+      "id": "T01",
+      "group": "morning",
+      "time": "7:35 AM",
+      "expected_support": true,
+      "property_local_clock": "07:35"
+    },
+    {
+      "id": "T02",
+      "group": "morning",
+      "time": "07:35",
+      "expected_support": true,
+      "property_local_clock": "07:35"
+    },
+    {
+      "id": "T03",
+      "group": "evening",
+      "time": "8:45 PM",
+      "expected_support": true,
+      "property_local_clock": "20:45"
+    },
+    {
+      "id": "T04",
+      "group": "evening",
+      "time": "20:45",
+      "expected_support": true,
+      "property_local_clock": "20:45"
+    },
+    {
+      "id": "T05",
+      "group": "midnight",
+      "time": "12:00 AM",
+      "expected_support": true,
+      "property_local_clock": "00:00"
+    },
+    {
+      "id": "T06",
+      "group": "midnight",
+      "time": "00:00",
+      "expected_support": true,
+      "property_local_clock": "00:00"
+    },
+    {
+      "id": "T07",
+      "group": "noon",
+      "time": "12:00 PM",
+      "expected_support": true,
+      "property_local_clock": "12:00"
+    },
+    {
+      "id": "T08",
+      "group": "noon",
+      "time": "12:00",
+      "expected_support": true,
+      "property_local_clock": "12:00"
+    },
+    {
+      "id": "T09",
+      "group": "hour padding",
+      "time": "07:35 AM",
+      "expected_support": true,
+      "property_local_clock": "07:35"
+    },
+    {
+      "id": "T10",
+      "group": "suffix case",
+      "time": "07:35 am",
+      "expected_support": true,
+      "property_local_clock": "07:35"
+    },
+    {
+      "id": "T11",
+      "group": "internal spacing",
+      "time": "07:35  AM",
+      "expected_support": true,
+      "property_local_clock": "07:35"
+    },
+    {
+      "id": "T12",
+      "group": "adjacent suffix",
+      "time": "07:35AM",
+      "expected_support": true,
+      "property_local_clock": "07:35"
+    },
+    {
+      "id": "T13",
+      "group": "explicit local qualifier",
+      "time": "07:35 local time",
+      "expected_support": true,
+      "property_local_clock": "07:35"
+    },
+    {
+      "id": "T14",
+      "group": "uppercase local qualifier",
+      "time": "07:35 LOCAL TIME",
+      "expected_support": true,
+      "property_local_clock": "07:35"
+    },
+    {
+      "id": "T15",
+      "group": "24-hour zone suffix",
+      "time": "20:45 IST",
+      "expected_support": true,
+      "property_local_clock": "20:45"
+    },
+    {
+      "id": "T16",
+      "group": "unpadded bare hour",
+      "time": "7:35",
+      "expected_support": true,
+      "property_local_clock": "07:35"
+    },
+    {
+      "id": "T17",
+      "group": "out-of-range hour",
+      "time": "24:00",
+      "expected_support": false,
+      "property_local_clock": null
+    },
+    {
+      "id": "T18",
+      "group": "out-of-range minute",
+      "time": "07:60 AM",
+      "expected_support": false,
+      "property_local_clock": null
+    },
+    {
+      "id": "T19",
+      "group": "invalid meridiem hour",
+      "time": "00:00 AM",
+      "expected_support": false,
+      "property_local_clock": null
+    },
+    {
+      "id": "T20",
+      "group": "invalid meridiem hour",
+      "time": "20:45 PM",
+      "expected_support": false,
+      "property_local_clock": null
+    },
+    {
+      "id": "T21",
+      "group": "alternative times",
+      "time": "07:35 or 08:05",
+      "expected_support": false,
+      "property_local_clock": null
+    },
+    {
+      "id": "T22",
+      "group": "unverified qualifier",
+      "time": "07:35 TBD",
+      "expected_support": false,
+      "property_local_clock": null
+    },
+    {
+      "id": "T23",
+      "group": "approximate time",
+      "time": "around 07:35",
+      "expected_support": false,
+      "property_local_clock": null
+    }
+  ]
+}

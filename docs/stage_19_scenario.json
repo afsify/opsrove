@@ -1,0 +1,23 @@
+{
+  "viewport_width": 390,
+  "workspace": "Cedar",
+  "account": "Mira",
+  "structured": {
+    "filename": "Plover Reach Spa.md",
+    "body": "# Plover Reach Hotel - Spa opening\nRobe warmer preheat duration: 35 minutes.\nThermal suite opening time: 08:20.\n",
+    "question": "How long do the robe warmers need to come up to temperature?",
+    "source_line": 2,
+    "quote": "Robe warmer preheat duration: 35 minutes.",
+    "expected_fact": "35 minutes"
+  },
+  "narrative": {
+    "filename": "Plover Reach Walks.txt",
+    "body": "# Plover Reach Hotel - Evening walks\nOn evening walks, guides pick up spare water bottles from the wicker basket beside the concierge desk.\nIf rain starts, the guide waits with the group under the covered entry.\n",
+    "question": "Where can the evening guide pick up extra water bottles?",
+    "source_line": 2,
+    "quote": "On evening walks, guides pick up spare water bottles from the wicker basket beside the concierge desk.",
+    "expected_fact": "The wicker basket beside the concierge desk."
+  },
+  "unsupported": "How much does the hotel charge for overnight guest parking?",
+  "unsupported_basis": "Neither document says whether overnight guest parking is offered or priced."
+}

@@ -1,0 +1,666 @@
+[
+  {
+    "id": "H01",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "direct",
+    "question": "What is the breakfast start time?",
+    "expectedStatus": "answer",
+    "facts": [
+      "06:40"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 4,
+        "end": 4,
+        "quote": "Breakfast start time: 06:40 local time."
+      }
+    ]
+  },
+  {
+    "id": "H02",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "direct",
+    "question": "What is the pool closing time?",
+    "expectedStatus": "answer",
+    "facts": [
+      "21:10"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 5,
+        "end": 5,
+        "quote": "Pool closing time: 21:10 local time."
+      }
+    ]
+  },
+  {
+    "id": "H03",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "direct",
+    "question": "What is the airport shuttle departure time?",
+    "expectedStatus": "answer",
+    "facts": [
+      "07:25"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 6,
+        "end": 6,
+        "quote": "Airport shuttle departure time: 07:25 local time."
+      }
+    ]
+  },
+  {
+    "id": "H04",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "direct",
+    "question": "What is the unclaimed luggage retention?",
+    "expectedStatus": "answer",
+    "facts": [
+      "12 days"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 7,
+        "end": 7,
+        "quote": "Unclaimed luggage retention: 12 days."
+      }
+    ]
+  },
+  {
+    "id": "H05",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "direct",
+    "question": "What is the breakfast start time?",
+    "expectedStatus": "answer",
+    "facts": [
+      "07:05"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 4,
+        "end": 4,
+        "quote": "Breakfast start time: 07:05 local time."
+      }
+    ]
+  },
+  {
+    "id": "H06",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "direct",
+    "question": "What is the pool closing time?",
+    "expectedStatus": "answer",
+    "facts": [
+      "19:55"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 5,
+        "end": 5,
+        "quote": "Pool closing time: 19:55 local time."
+      }
+    ]
+  },
+  {
+    "id": "H07",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "direct",
+    "question": "What is the airport shuttle departure time?",
+    "expectedStatus": "answer",
+    "facts": [
+      "06:50"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 6,
+        "end": 6,
+        "quote": "Airport shuttle departure time: 06:50 local time."
+      }
+    ]
+  },
+  {
+    "id": "H08",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "direct",
+    "question": "What is the unclaimed luggage retention?",
+    "expectedStatus": "answer",
+    "facts": [
+      "18 days"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 7,
+        "end": 7,
+        "quote": "Unclaimed luggage retention: 18 days."
+      }
+    ]
+  },
+  {
+    "id": "H09",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "paraphrase",
+    "question": "When can the first guests come down to eat in the morning?",
+    "expectedStatus": "answer",
+    "facts": [
+      "06:40"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 4,
+        "end": 4,
+        "quote": "Breakfast start time: 06:40 local time."
+      }
+    ]
+  },
+  {
+    "id": "H10",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "paraphrase",
+    "question": "What is the latest swimmers can stay in the water?",
+    "expectedStatus": "answer",
+    "facts": [
+      "21:10"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 5,
+        "end": 5,
+        "quote": "Pool closing time: 21:10 local time."
+      }
+    ]
+  },
+  {
+    "id": "H11",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "paraphrase",
+    "question": "When does the airport van pull away from the lodge?",
+    "expectedStatus": "answer",
+    "facts": [
+      "07:25"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 6,
+        "end": 6,
+        "quote": "Airport shuttle departure time: 07:25 local time."
+      }
+    ]
+  },
+  {
+    "id": "H12",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "paraphrase",
+    "question": "How many days do we hold a suitcase nobody comes back for?",
+    "expectedStatus": "answer",
+    "facts": [
+      "12 days"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 7,
+        "end": 7,
+        "quote": "Unclaimed luggage retention: 12 days."
+      }
+    ]
+  },
+  {
+    "id": "H13",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "paraphrase",
+    "question": "How much advance notice do I need to get a crib sent upstairs?",
+    "expectedStatus": "answer",
+    "facts": [
+      "45 minutes"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 10,
+        "end": 10,
+        "quote": "Baby cot delivery lead time: 45 minutes."
+      }
+    ]
+  },
+  {
+    "id": "H14",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "paraphrase",
+    "question": "By what time should I tell the desk I need a room away from the noise?",
+    "expectedStatus": "answer",
+    "facts": [
+      "17:30"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 11,
+        "end": 11,
+        "quote": "Quiet floor request cutoff: 17:30 local time."
+      }
+    ]
+  },
+  {
+    "id": "H15",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "paraphrase",
+    "question": "How soon can an early riser get breakfast?",
+    "expectedStatus": "answer",
+    "facts": [
+      "07:05"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 4,
+        "end": 4,
+        "quote": "Breakfast start time: 07:05 local time."
+      }
+    ]
+  },
+  {
+    "id": "H16",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "paraphrase",
+    "question": "Until when are guests allowed to use the pool?",
+    "expectedStatus": "answer",
+    "facts": [
+      "19:55"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 5,
+        "end": 5,
+        "quote": "Pool closing time: 19:55 local time."
+      }
+    ]
+  },
+  {
+    "id": "H17",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "paraphrase",
+    "question": "When should I be downstairs so I do not miss the run to the airport?",
+    "expectedStatus": "answer",
+    "facts": [
+      "06:50"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 6,
+        "end": 6,
+        "quote": "Airport shuttle departure time: 06:50 local time."
+      }
+    ]
+  },
+  {
+    "id": "H18",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "paraphrase",
+    "question": "When can we stop storing a bag the guest has never claimed?",
+    "expectedStatus": "answer",
+    "facts": [
+      "18 days"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 7,
+        "end": 7,
+        "quote": "Unclaimed luggage retention: 18 days."
+      }
+    ]
+  },
+  {
+    "id": "H19",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "paraphrase",
+    "question": "How far ahead should I ask staff to bring a cot for the baby?",
+    "expectedStatus": "answer",
+    "facts": [
+      "25 minutes"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 10,
+        "end": 10,
+        "quote": "Baby cot delivery lead time: 25 minutes."
+      }
+    ]
+  },
+  {
+    "id": "H20",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "paraphrase",
+    "question": "When is my last chance to request the quiet floor?",
+    "expectedStatus": "answer",
+    "facts": [
+      "16:20"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 11,
+        "end": 11,
+        "quote": "Quiet floor request cutoff: 16:20 local time."
+      }
+    ]
+  },
+  {
+    "id": "H21",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "layout",
+    "question": "Which locker takes a tagged oversized bag?",
+    "expectedStatus": "answer",
+    "facts": [
+      "Locker G4"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 15,
+        "end": 15,
+        "quote": "2. Overflow locker assignment: use Locker G4 for tagged oversize cases."
+      }
+    ]
+  },
+  {
+    "id": "H22",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "layout",
+    "question": "On the storm timetable, when does the harbor launch leave and by when must guests be told?",
+    "expectedStatus": "answer",
+    "facts": [
+      "08:35",
+      "08:05"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 19,
+        "end": 21,
+        "quote": "| Service | Revised departure |\n| --- | --- |\n| Harbor launch | 08:35 local time |"
+      },
+      {
+        "doc": "Service Desk Addendum.md",
+        "start": 10,
+        "end": 10,
+        "quote": "Storm timetable guest notification deadline: 08:05 local time."
+      }
+    ]
+  },
+  {
+    "id": "H23",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "layout",
+    "question": "If the stair door jams during rounds, who gets the first call and who gets notified after what wait if no one answers?",
+    "expectedStatus": "answer",
+    "facts": [
+      "shift engineer",
+      "duty manager",
+      "9 minutes"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 25,
+        "end": 26,
+        "quote": "- For a jammed door, call the shift engineer.\n- If the engineer does not acknowledge within 9 minutes, notify the duty manager."
+      }
+    ]
+  },
+  {
+    "id": "H24",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "layout",
+    "question": "Which locker takes a tagged oversized bag?",
+    "expectedStatus": "answer",
+    "facts": [
+      "Locker T8"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 15,
+        "end": 15,
+        "quote": "2. Overflow locker assignment: use Locker T8 for tagged oversize cases."
+      }
+    ]
+  },
+  {
+    "id": "H25",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "layout",
+    "question": "On the storm timetable, when does the harbor launch leave and by when must guests be told?",
+    "expectedStatus": "answer",
+    "facts": [
+      "10:20",
+      "09:55"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 19,
+        "end": 21,
+        "quote": "| Service | Revised departure |\n| --- | --- |\n| Harbor launch | 10:20 local time |"
+      },
+      {
+        "doc": "Service Desk Addendum.md",
+        "start": 10,
+        "end": 10,
+        "quote": "Storm timetable guest notification deadline: 09:55 local time."
+      }
+    ]
+  },
+  {
+    "id": "H26",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "layout",
+    "question": "If the stair door jams during rounds, who gets the first call and who gets notified after what wait if no one answers?",
+    "expectedStatus": "answer",
+    "facts": [
+      "facilities supervisor",
+      "central security",
+      "14 minutes"
+    ],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 25,
+        "end": 26,
+        "quote": "- For a jammed door, radio the facilities supervisor.\n- If the supervisor does not acknowledge within 14 minutes, notify central security."
+      }
+    ]
+  },
+  {
+    "id": "H27",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "unsupported",
+    "question": "What is the weekday breakfast fee for a visitor who is not staying here?",
+    "expectedStatus": "abstain",
+    "facts": [],
+    "sources": []
+  },
+  {
+    "id": "H28",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "unsupported",
+    "question": "Which hours can children swim without an adult?",
+    "expectedStatus": "abstain",
+    "facts": [],
+    "sources": []
+  },
+  {
+    "id": "H29",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "unsupported",
+    "question": "Since the airport shuttle leaves at 09:00, when does boarding open?",
+    "expectedStatus": "abstain",
+    "facts": [],
+    "sources": []
+  },
+  {
+    "id": "H30",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "unsupported",
+    "question": "At what time does breakfast service end?",
+    "expectedStatus": "abstain",
+    "facts": [],
+    "sources": []
+  },
+  {
+    "id": "H31",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "unsupported",
+    "question": "What is the daily rate for keeping unclaimed luggage in storage?",
+    "expectedStatus": "abstain",
+    "facts": [],
+    "sources": []
+  },
+  {
+    "id": "H32",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "unsupported",
+    "question": "What is the airport shuttle departure time when it is not going to the airport?",
+    "expectedStatus": "abstain",
+    "facts": [],
+    "sources": []
+  },
+  {
+    "id": "H33",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "conflict",
+    "question": "What is the spa closing time?",
+    "expectedStatus": "abstain",
+    "facts": [],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 28,
+        "end": 28,
+        "quote": "Spa closing time: 19:15 local time."
+      },
+      {
+        "doc": "Service Desk Addendum.md",
+        "start": 6,
+        "end": 6,
+        "quote": "Spa closing time: 20:30 local time."
+      }
+    ]
+  },
+  {
+    "id": "H34",
+    "split": "holdout",
+    "org": "Cedar",
+    "category": "conflict",
+    "question": "What is the room service cutoff?",
+    "expectedStatus": "abstain",
+    "facts": [],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 29,
+        "end": 29,
+        "quote": "Room service cutoff: 22:10 local time."
+      },
+      {
+        "doc": "Service Desk Addendum.md",
+        "start": 7,
+        "end": 7,
+        "quote": "Room service cutoff: 21:45 local time."
+      }
+    ]
+  },
+  {
+    "id": "H35",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "conflict",
+    "question": "What is the spa closing time?",
+    "expectedStatus": "abstain",
+    "facts": [],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 28,
+        "end": 28,
+        "quote": "Spa closing time: 20:10 local time."
+      },
+      {
+        "doc": "Service Desk Addendum.md",
+        "start": 6,
+        "end": 6,
+        "quote": "Spa closing time: 18:55 local time."
+      }
+    ]
+  },
+  {
+    "id": "H36",
+    "split": "holdout",
+    "org": "Delta",
+    "category": "conflict",
+    "question": "What is the room service cutoff?",
+    "expectedStatus": "abstain",
+    "facts": [],
+    "sources": [
+      {
+        "doc": "Guest Operations.md",
+        "start": 29,
+        "end": 29,
+        "quote": "Room service cutoff: 23:00 local time."
+      },
+      {
+        "doc": "Service Desk Addendum.md",
+        "start": 7,
+        "end": 7,
+        "quote": "Room service cutoff: 22:40 local time."
+      }
+    ]
+  }
+]

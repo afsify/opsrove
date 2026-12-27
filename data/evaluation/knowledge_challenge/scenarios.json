@@ -1,0 +1,18 @@
+{
+  "lifecycle": {
+    "tenant": "Cedar",
+    "filename": "Coat Room SOP.md",
+    "field": "cloakroom claim window",
+    "original": "# Coat room\nCloakroom claim window: 9 hours.\n",
+    "replacement": "# Coat room\nReview the register first.\nCloakroom claim window: 11 hours.\n",
+    "old_line": 2,
+    "new_line": 3
+  },
+  "isolation": {
+    "owner": "Cedar",
+    "other": "Delta",
+    "owner_account": "Mira",
+    "other_account": "Nila",
+    "field": "cloakroom claim window"
+  }
+}

@@ -1,0 +1,171 @@
+{
+  "family": "Can you tell me what the FIELD is?",
+  "documents": [
+    {
+      "org": "Cedar",
+      "name": "Bracken Pier Opening.md",
+      "lines": [
+        "# Bracken Pier Hotel - Opening rounds",
+        "Atrium misting interval: 45 minutes.",
+        "Cabana linen return deadline: 17:40.",
+        "Guest bicycle hold duration: 3 hours.",
+        "Courtyard gate locking time: 22:15.",
+        "Pantry trolley wash window: 20 minutes.",
+        "Cart charging end time: 24:00.",
+        "## Draft policy",
+        "Boathouse lamp start time: 05:20."
+      ]
+    },
+    {
+      "org": "Cedar",
+      "name": "Bracken Pier Handover.md",
+      "lines": [
+        "# Bracken Pier Hotel - Handover",
+        "Courtyard gate locking time: 23:00.",
+        "Pantry trolley wash window: 20 minutes."
+      ]
+    },
+    {
+      "org": "Delta",
+      "name": "Sandbar House Service.md",
+      "lines": [
+        "# Sandbar House - Service rounds",
+        "Roof awning inspection time: 7:10 AM.",
+        "Tea trolley dwell duration: 15 minutes."
+      ]
+    }
+  ],
+  "pairs": [
+    {
+      "org": "Cedar",
+      "direct": "What is the atrium misting interval?",
+      "reworded": "Can you tell me what the atrium misting interval is?",
+      "title": "Bracken Pier Opening.md",
+      "line": 2,
+      "quote": "Atrium misting interval: 45 minutes."
+    },
+    {
+      "org": "Cedar",
+      "direct": "What is the cabana linen return deadline?",
+      "reworded": "Can you tell me what the cabana linen return deadline is?",
+      "title": "Bracken Pier Opening.md",
+      "line": 3,
+      "quote": "Cabana linen return deadline: 17:40."
+    },
+    {
+      "org": "Cedar",
+      "direct": "What is the guest bicycle hold duration?",
+      "reworded": "Can you tell me what the guest bicycle hold duration is?",
+      "title": "Bracken Pier Opening.md",
+      "line": 4,
+      "quote": "Guest bicycle hold duration: 3 hours."
+    },
+    {
+      "org": "Delta",
+      "direct": "What is the roof awning inspection time?",
+      "reworded": "Can you tell me what the roof awning inspection time is?",
+      "title": "Sandbar House Service.md",
+      "line": 2,
+      "quote": "Roof awning inspection time: 7:10 AM."
+    },
+    {
+      "org": "Delta",
+      "direct": "What is the tea trolley dwell duration?",
+      "reworded": "Can you tell me what the tea trolley dwell duration is?",
+      "title": "Sandbar House Service.md",
+      "line": 3,
+      "quote": "Tea trolley dwell duration: 15 minutes."
+    }
+  ],
+  "abstentions": [
+    {
+      "kind": "missing",
+      "org": "Cedar",
+      "field": "linen chute closing time",
+      "passages": []
+    },
+    {
+      "kind": "missing",
+      "org": "Delta",
+      "field": "bell desk handoff time",
+      "passages": []
+    },
+    {
+      "kind": "conflicting",
+      "org": "Cedar",
+      "field": "courtyard gate locking time",
+      "passages": [
+        {
+          "title": "Bracken Pier Opening.md",
+          "line": 5,
+          "quote": "Courtyard gate locking time: 22:15."
+        },
+        {
+          "title": "Bracken Pier Handover.md",
+          "line": 2,
+          "quote": "Courtyard gate locking time: 23:00."
+        }
+      ]
+    },
+    {
+      "kind": "ambiguous duplicate",
+      "org": "Cedar",
+      "field": "pantry trolley wash window",
+      "passages": [
+        {
+          "title": "Bracken Pier Opening.md",
+          "line": 6,
+          "quote": "Pantry trolley wash window: 20 minutes."
+        },
+        {
+          "title": "Bracken Pier Handover.md",
+          "line": 3,
+          "quote": "Pantry trolley wash window: 20 minutes."
+        }
+      ]
+    },
+    {
+      "kind": "invalid value",
+      "org": "Cedar",
+      "field": "cart charging end time",
+      "passages": [
+        {
+          "title": "Bracken Pier Opening.md",
+          "line": 7,
+          "quote": "Cart charging end time: 24:00."
+        }
+      ]
+    },
+    {
+      "kind": "draft heading",
+      "org": "Cedar",
+      "field": "boathouse lamp start time",
+      "passages": [
+        {
+          "title": "Bracken Pier Opening.md",
+          "line": 9,
+          "quote": "Boathouse lamp start time: 05:20."
+        }
+      ]
+    }
+  ],
+  "outside_family": [
+    "Could you tell me what the atrium misting interval is?",
+    "Can you tell me what the atrium misting interval is on Fridays?",
+    "Can you tell me what the atrium misting interval is and what the cabana linen return deadline is?",
+    "Can you tell me what the bike hold duration is?",
+    "Can you tell me what the atrium misting interval is? Please answer."
+  ],
+  "isolation": [
+    {
+      "owner": "Cedar",
+      "other": "Delta",
+      "pair_index": 0
+    },
+    {
+      "owner": "Delta",
+      "other": "Cedar",
+      "pair_index": 3
+    }
+  ]
+}

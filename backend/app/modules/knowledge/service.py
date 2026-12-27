@@ -1,0 +1,305 @@
+import os
+import re
+
+from ...core.db import check
+
+FILE = int(os.getenv("OPS_FILE", 65536))
+COUNT = int(os.getenv("OPS_COUNT", 20))
+TOTAL = int(os.getenv("OPS_TOTAL", 524288))
+
+
+def upload(a, name, raw):
+    a.require("docs", 2)
+    check(
+        re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9 _-]{0,70}\.(txt|md)", name, re.IGNORECASE),
+        422,
+        "Use a simple .txt or .md name",
+    )
+    check(0 < len(raw) <= FILE, 413, "File size outside limit")
+    try:
+        body = raw.decode("utf8")
+    except UnicodeError:
+        check(False, 422, "Expected UTF-8")
+    check(
+        body.strip() and all(ch.isprintable() or ch in "\r\n\t" for ch in body),
+        422,
+        "Empty or binary text",
+    )
+    c, o = a.c, a.o
+    r = c.execute(
+        "select count(*) n,coalesce(sum(octet_length(body)),0) size from documents where org=%s",
+        (o,),
+    ).fetchone()
+    check(
+        r["n"] < COUNT and r["size"] + len(raw) <= TOTAL,
+        413,
+        "Organization quota exceeded",
+    )
+    doc = c.execute(
+        "insert into documents(org,name,body) values(%s,%s,%s) returning id",
+        (o, name, body),
+    ).fetchone()
+    section = "Main"
+    rows = []
+    for n, line in enumerate(body.splitlines(), 1):
+        if line.startswith("#"):
+            section = line.strip("# ") or "Main"
+            check(len(section) <= 180, 422, "Section heading too long")
+        if line.strip():
+            rows.append((o, doc["id"], section, n, n, line))
+    with c.cursor() as cur:
+        cur.executemany(
+            "insert into passages(org,doc,section,first_line,last_line,quote) values(%s,%s,%s,%s,%s,%s)",
+            rows,
+        )
+    return doc
+
+
+source_columns = (
+    "p.id as passage,p.doc,p.quote,p.first_line,p.last_line,p.section,d.version,d.name"
+)
+source_join = " from passages p join documents d on (d.org,d.id)=(p.org,p.doc) "
+source = "select " + source_columns + source_join
+
+
+def citation_evidence(c, org, citation_id, include_context):
+    columns = source_columns + (",d.body" if include_context else "")
+    row = one(
+        c.execute(
+            "select "
+            + columns
+            + source_join
+            + "join citations x on (x.org,x.passage)=(p.org,p.id) where p.org=%s and x.id=%s",
+            (org, citation_id),
+        ).fetchone()
+    )
+    if include_context:
+        lines = row.pop("body").splitlines()
+        first, last = row["first_line"], row["last_line"]
+        check(
+            1 <= first <= last <= len(lines)
+            and "\n".join(lines[first - 1 : last]) == row["quote"],
+            404,
+            "Unavailable",
+        )
+        row["context"] = [
+            {"line": number, "text": lines[number - 1]}
+            for number in range(max(1, first - 3), min(len(lines), last + 3) + 1)
+        ]
+    return row
+
+
+def one(row):
+    check(row, 404, "Unavailable")
+    return row
+
+
+# Full-question patterns keep qualifiers, negation and suggested values outside
+# this fallback. The field still has to match one explicit, unambiguous source.
+PARAPHRASE_FIELDS = (
+    (r"when (?:can|may|do) guests check in\?", "check-in time"),
+    (r"when (?:must guests|do guests need to) check out\?", "check-out time"),
+    (r"how long (?:do|should) we keep lost property\?", "lost-property retention"),
+    (
+        r"how soon (?:do|should) we escalate maintenance issues?\?",
+        "maintenance escalation",
+    ),
+    (
+        r"how often (?:does|should) housekeeping inspect rooms\?",
+        "housekeeping inspection interval",
+    ),
+)
+
+
+def question_field(question):
+    question = question.strip()
+    field_pattern = r"([a-z][a-z0-9 -]{1,60})"
+    for pattern in (
+        rf"what is (?:the )?{field_pattern}\?",
+        rf"can you tell me what the {field_pattern} is\?",
+    ):
+        match = re.fullmatch(pattern, question, re.IGNORECASE | re.ASCII)
+        if match:
+            return match[1].lower()
+    for pattern, field in PARAPHRASE_FIELDS:
+        if re.fullmatch(pattern, question, re.IGNORECASE | re.ASCII):
+            return field
+    return None
+
+
+SUGGESTION_PASSAGE_LIMIT = 4096
+SUGGESTION_CANDIDATE_LIMIT = 32
+SUGGESTION_LIMIT = 6
+
+
+def evidence_parts(quote):
+    # Unwrap only **Label:** before parsing. Keep the original quote for citations.
+    line = re.sub(
+        r"^\*\*([a-z][a-z0-9 -]{1,60}):\*\*(?=[ \t])",
+        r"\1:",
+        quote,
+        flags=re.IGNORECASE | re.ASCII,
+    )
+    key, _, value = line.partition(":")
+    key = re.sub(r"^ {0,3}(?:[-+*]|[0-9]{1,9}[.)])[ \t]+", "", key)
+    return key.strip().lower(), value.strip()
+
+
+def supported_passage(field, rows):
+    """Resolve exact evidence without writing a citation or recording an ask."""
+    matches = [r for r in rows if field in " ".join(r["quote"].lower().split())]
+    if len(matches) != 1:
+        return None
+    row = matches[0]
+    key, value = evidence_parts(row["quote"])
+    if key != field or re.search(
+        r"\b(old|expired|draft|obsolete|example|proposed|archived)\b",
+        row["section"],
+        re.IGNORECASE,
+    ):
+        return None
+    if not re.fullmatch(
+        r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?: IST)?\.?"
+        r"|(?:0?[1-9]|1[0-2]):[0-5][0-9] (?i:am|pm)\.?"
+        r"|\d+ (?:days?|hours?|minutes?)\.?",
+        value,
+    ):
+        return None
+    return row
+
+
+def suggestions(a, doc_id=None):
+    a.require("qa", 2)
+    a.require("docs", 1)
+    if doc_id is not None:
+        document = one(
+            a.c.execute(
+                "select body from documents where org=%s and id=%s", (a.o, doc_id)
+            ).fetchone()
+        )
+        lines = document["body"].splitlines()
+    rows = a.c.execute(
+        source + "where p.org=%s order by p.doc, p.first_line, p.id limit %s",
+        (a.o, SUGGESTION_PASSAGE_LIMIT + 1),
+    ).fetchall()
+    # Never validate against an incomplete corpus that could hide a conflict.
+    if len(rows) > SUGGESTION_PASSAGE_LIMIT:
+        return []
+    seen = set()
+    questions = []
+    for row in rows:
+        if doc_id is not None and row["doc"] != doc_id:
+            continue
+        if ":" not in row["quote"]:
+            continue
+        field, _ = evidence_parts(row["quote"])
+        question = f"What is the {field}?"
+        if field in seen or question_field(question) != field:
+            continue
+        seen.add(field)
+        evidence = supported_passage(field, rows)
+        if evidence is not None and (
+            doc_id is None
+            or (
+                evidence["doc"] == doc_id
+                and 1 <= evidence["first_line"] <= evidence["last_line"] <= len(lines)
+                and "\n".join(lines[evidence["first_line"] - 1 : evidence["last_line"]])
+                == evidence["quote"]
+            )
+        ):
+            questions.append(question)
+        if (
+            len(questions) == SUGGESTION_LIMIT
+            or len(seen) == SUGGESTION_CANDIDATE_LIMIT
+        ):
+            break
+    return questions
+
+
+def knowledge(a, op, b):
+    c, o = a.c, a.o
+    if op in ("documents", "document", "remove"):
+        a.require("docs", 3 if op == "remove" else 1)
+        if op == "documents":
+            return c.execute(
+                "select id,name,version,octet_length(body) bytes from documents where org=%s order by id desc",
+                (o,),
+            ).fetchall()
+        if op == "remove":
+            return one(
+                c.execute(
+                    "delete from documents where org=%s and id=%s returning id",
+                    (o, b.id),
+                ).fetchone()
+            )
+        return one(
+            c.execute(
+                "select * from documents where org=%s and id=%s", (o, b.id)
+            ).fetchone()
+        )
+    if op in ("ask", "citation"):
+        a.require("qa", 2 if op == "ask" else 1)
+        a.require("docs", 1)
+        if op == "citation":
+            return citation_evidence(c, o, b.id, b.include_context)
+        field = question_field(b.question)
+        no = {
+            "answer": None,
+            "reason": "No single explicit fact supports this question.",
+        }
+        if field is None:
+            return no
+        r = supported_passage(field, c.execute(source + "where p.org=%s", (o,)))
+        if r is None:
+            return no
+        x = c.execute(
+            "insert into citations(org,passage) values(%s,%s) on conflict(org,passage) do update set passage=excluded.passage returning id",
+            (o, r["passage"]),
+        ).fetchone()["id"]
+        return dict(answer=f"{r['quote']} [{x}]", citation=x)
+    check(op in ("actions", "action", "save", "drop", "people"), 404)
+    a.require("actions", {"save": 2, "drop": 3}.get(op, 1))
+    eligible = "select person from staff s join users on person=id where org=%s and s.active and users.active and (select count(*) from permissions p where p.org=s.org and p.person=s.person and module='knowledge' and area in ('module','actions') and level>=1)=2"
+    if op == "people":
+        return c.execute(eligible, (o,)).fetchall()
+    if op == "actions":
+        return c.execute(
+            "select * from actions where org=%s order by id desc", (o,)
+        ).fetchall()
+    if op == "action":
+        return one(
+            c.execute(
+                "select * from actions where org=%s and id=%s", (o, b.id)
+            ).fetchone()
+        )
+    if op == "drop":
+        return one(
+            c.execute(
+                "delete from actions where org=%s and id=%s returning id", (o, b.id)
+            ).fetchone()
+        )
+    check(
+        b.title.strip() and b.description.strip(), 422, "Title and description required"
+    )
+    if b.assignee is not None:
+        check(c.execute(eligible + " and person=%s", (o, b.assignee)).fetchone())
+    if b.citation is not None:
+        a.require("qa", 1)
+        a.require("docs", 1)
+        check(
+            c.execute(
+                "select 1 from citations where org=%s and id=%s", (o, b.citation)
+            ).fetchone()
+        )
+    args = (b.title, b.description, b.status, b.assignee, b.citation, o)
+    if b.id:
+        return one(
+            c.execute(
+                "update actions set title=%s,description=%s,status=%s,assignee=%s,citation=%s where org=%s and id=%s returning id",
+                args + (b.id,),
+            ).fetchone()
+        )
+    return c.execute(
+        "insert into actions(title,description,status,assignee,citation,org) values(%s,%s,%s,%s,%s,%s) returning id",
+        args,
+    ).fetchone()

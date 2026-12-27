@@ -1,0 +1,518 @@
+import {
+  useState,
+  useEffect,
+  useRef,
+  useLayoutEffect,
+  useCallback,
+} from "react";
+import { EvidencePanel } from "./EvidencePanel";
+import { SuggestedQuestions } from "./SuggestedQuestions";
+import type { Tools } from "../platform/Workspace";
+type Answer = {
+  answer: string | null;
+  citation?: number;
+  citations?: number[];
+};
+type Search =
+  | { phase: "idle" | "loading" | "denied" }
+  | { phase: "error"; retryable: boolean }
+  | { phase: "result"; answer: Answer };
+
+type DocumentTarget = "library" | "upload";
+
+export function Knowledge({
+  api,
+  run,
+  tab,
+  levels,
+  question,
+  setQuestion,
+  clearRecovery,
+  rememberAbstention,
+  recoveryCheckpoint,
+  restoredAbstention,
+  documentTarget,
+  openDocuments,
+  chooseDocumentQuestion,
+  focusQuestion,
+}: Tools & {
+  tab: string;
+  levels: Record<string, number>;
+  question: string;
+  setQuestion: (question: string) => void;
+  clearRecovery: () => void;
+  rememberAbstention: (question: string, checkpoint: string) => void;
+  recoveryCheckpoint: (signal: AbortSignal) => Promise<string | undefined>;
+  restoredAbstention: boolean;
+  documentTarget: DocumentTarget | null;
+  openDocuments: (target: DocumentTarget) => void;
+  chooseDocumentQuestion: (question: string) => void;
+  focusQuestion: boolean;
+}) {
+  const [rows, R] = useState<any[]>([]),
+    [people, P] = useState<any[]>([]),
+    [detail, D] = useState<any>(),
+    [edit, X] = useState<any>({});
+  const [examplesRevision, setExamplesRevision] = useState(0);
+  const [citationId, setCitationId] = useState<number | null>(null);
+  const citationTrigger = useRef<HTMLElement | null>(null);
+  const questionInput = useRef<HTMLInputElement>(null);
+  const uploadInput = useRef<HTMLInputElement>(null);
+  const preparationGuide = useRef<HTMLDetailsElement>(null);
+  const libraryHeading = useRef<HTMLHeadingElement>(null);
+  const askRequest = useRef<AbortController | null>(null);
+  const [search, setSearch] = useState<Search>({ phase: "idle" });
+  const answer =
+    search.phase === "result"
+      ? search.answer
+      : restoredAbstention
+        ? { answer: null }
+        : null;
+  const invalidateAbstention = useCallback(() => {
+    clearRecovery();
+    setSearch((current) =>
+      current.phase === "result" && current.answer.answer === null
+        ? { phase: "idle" }
+        : current,
+    );
+  }, [clearRecovery]);
+  const docsLevel = Math.min(levels.module || 0, levels.docs || 0);
+  const [suggestionsDenied, setSuggestionsDenied] = useState(false);
+  const level = Math.min(
+    levels.module || 0,
+    levels[tab === "documents" ? "docs" : tab] || 0,
+  );
+  const load = async () => {
+    if (level && tab !== "qa") {
+      R(await api(tab));
+      if (tab === "actions") P(await api("people"));
+    }
+  };
+  useLayoutEffect(() => () => askRequest.current?.abort(), []);
+  useLayoutEffect(() => {
+    if (tab === "qa" && focusQuestion) questionInput.current?.focus();
+  }, [tab, focusQuestion]);
+  useEffect(() => {
+    if (tab === "qa") return;
+    run(async () => {
+      await load();
+      if (documentTarget)
+        requestAnimationFrame(() => {
+          if (documentTarget === "upload" && docsLevel >= 2)
+            uploadInput.current?.focus();
+          else libraryHeading.current?.focus();
+        });
+    });
+  }, []);
+
+  async function ask() {
+    if (askRequest.current) return;
+    const request = new AbortController();
+    askRequest.current = request;
+    clearRecovery();
+    setSearch({ phase: "loading" });
+    setCitationId(null);
+    try {
+      // A failed checkpoint only prevents reuse. The ask endpoint still decides
+      // whether the explicit question may be answered.
+      const checkpoint = await recoveryCheckpoint(request.signal).catch(
+        () => undefined,
+      );
+      request.signal.throwIfAborted();
+      const result: Answer = await api(
+        "ask",
+        { question },
+        undefined,
+        request.signal,
+      );
+      if (!request.signal.aborted) {
+        if (result.answer !== null && typeof result.answer !== "string")
+          throw new Error("Invalid answer response");
+        if (result.answer === null && checkpoint)
+          rememberAbstention(question, checkpoint);
+        setSuggestionsDenied(false);
+        setSearch({ phase: "result", answer: result });
+      }
+    } catch (error) {
+      if (!request.signal.aborted) {
+        const status = (error as { status?: number }).status;
+        if (status === 403 || status === 401) {
+          setSuggestionsDenied(true);
+          setSearch({ phase: "denied" });
+        } else {
+          setSearch({
+            phase: "error",
+            retryable: !status || status >= 500 || status === 429,
+          });
+        }
+      }
+    } finally {
+      if (askRequest.current === request) askRequest.current = null;
+    }
+  }
+  function changeQuestion(next: string) {
+    if (next === question) return;
+    if (askRequest.current) {
+      askRequest.current.abort();
+      askRequest.current = null;
+    }
+    if (answer?.answer === null || search.phase === "loading")
+      setSearch({ phase: "idle" });
+    setQuestion(next);
+  }
+
+  if (!level) return <p>Access is disabled for this area.</p>;
+  const remove = (id: number) =>
+    run(async () => {
+      if (confirm("Permanently delete this item?")) {
+        if (tab === "documents") clearRecovery();
+        await api(tab === "actions" ? "drop" : "remove", { id });
+        D(null);
+        X({});
+        await load();
+      }
+    });
+  function openEvidence(id: number, trigger: HTMLElement | null) {
+    citationTrigger.current = trigger;
+    setCitationId(id);
+  }
+  function closeEvidence() {
+    setCitationId(null);
+    citationTrigger.current?.focus();
+  }
+  const cite = (id: number) => (
+    <button
+      key={id}
+      className="inline-citation"
+      type="button"
+      aria-label={`Open source [${id}]`}
+      onClick={(event) => openEvidence(id, event.currentTarget)}
+    >
+      [{id}]
+    </button>
+  );
+  const source = citationId !== null && (
+    <EvidencePanel
+      key={citationId}
+      api={api}
+      id={citationId}
+      close={closeEvidence}
+    />
+  );
+  const citations: number[] = answer?.answer
+    ? [
+        ...new Set<number>(
+          answer.citations ?? (answer.citation ? [answer.citation] : []),
+        ),
+      ]
+    : [];
+  const markers = citations.map((id) => ` [${id}]`).join("");
+  const answerText =
+    answer?.answer?.endsWith(markers) && markers
+      ? answer.answer.slice(0, -markers.length)
+      : answer?.answer;
+  if (tab === "qa")
+    return (
+      <article>
+        <h2>Ask your documents</h2>
+        <p>
+          Use “What is the …?” for one explicit time or duration. Requires
+          document view access.
+        </p>
+        {level >= 2 && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void ask();
+            }}
+          >
+            <p id="sop-question-hint">
+              Use the exact label of a time or duration in your SOP. For
+              example, "Can you tell me what the robe warmer preheat duration
+              is?" Knowledge needs one unambiguous source line.
+            </p>
+            <input
+              required
+              name="question"
+              aria-label="Question"
+              aria-describedby="sop-question-hint"
+              ref={questionInput}
+              value={question}
+              onChange={(event) => changeQuestion(event.target.value)}
+            />
+            <button disabled={search.phase === "loading"}>Find evidence</button>
+          </form>
+        )}
+        {search.phase === "loading" && (
+          <p role="status">Searching your documents…</p>
+        )}
+        {search.phase === "denied" && (
+          <p role="alert">
+            Knowledge search is unavailable with your current access.
+          </p>
+        )}
+        {search.phase === "error" && (
+          <div className="question-recovery">
+            <p role="alert">
+              Could not search your documents. Your question is still here.
+            </p>
+            {search.retryable && (
+              <button
+                type="button"
+                onClick={() => questionInput.current?.form?.requestSubmit()}
+              >
+                Retry search
+              </button>
+            )}
+          </div>
+        )}
+        {answer?.answer === null && (
+          <div className="question-recovery">
+            <h3>Insufficient evidence</h3>
+            <p role="status">
+              {restoredAbstention
+                ? "Your previous search found insufficient evidence. No new search was run."
+                : "OpsRove couldn't find enough supporting evidence in your organization's available documents."}
+            </p>
+            <div className="question-recovery-actions">
+              <button
+                type="button"
+                onClick={() => questionInput.current?.focus()}
+              >
+                Edit question
+              </button>
+              {docsLevel >= 1 && (
+                <button type="button" onClick={() => openDocuments("library")}>
+                  Browse documents
+                </button>
+              )}
+              {docsLevel >= 2 && (
+                <button type="button" onClick={() => openDocuments("upload")}>
+                  Upload a document
+                </button>
+              )}
+            </div>
+            {docsLevel < 2 && (
+              <p>
+                Ask your document administrator to add the relevant material.
+              </p>
+            )}
+          </div>
+        )}
+        {level >= 2 && docsLevel >= 1 && !suggestionsDenied && (
+          <SuggestedQuestions
+            api={api}
+            recovery={answer?.answer === null}
+            onDenied={invalidateAbstention}
+            choose={(suggestion) => {
+              changeQuestion(suggestion);
+              questionInput.current?.focus();
+            }}
+          />
+        )}
+        {answer?.answer && (
+          <h3>
+            {answerText} {citations.map(cite)}
+          </h3>
+        )}
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const id = Number(new FormData(e.currentTarget).get("id"));
+            openEvidence(id, e.currentTarget.querySelector("button"));
+          }}
+        >
+          <input
+            required
+            type="number"
+            name="id"
+            placeholder="Citation number"
+          />
+          <button>View citation</button>
+        </form>
+        {source}
+      </article>
+    );
+  function openPreparationGuide() {
+    const guide = preparationGuide.current;
+    if (!guide) return;
+    guide.open = true;
+    guide.querySelector("summary")?.focus();
+  }
+
+  if (tab === "documents")
+    return (
+      <section>
+        <article>
+          <h2 ref={libraryHeading} tabIndex={-1}>
+            Library · {rows.length}
+          </h2>
+          {level >= 2 && (
+            <label>
+              Upload .txt or .md
+              <input
+                ref={uploadInput}
+                type="file"
+                accept=".txt,.md"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file)
+                    run(async () => {
+                      clearRecovery();
+                      try {
+                        await api("upload", {}, file);
+                        await load();
+                      } finally {
+                        setExamplesRevision((revision) => revision + 1);
+                      }
+                    });
+                }}
+              />
+            </label>
+          )}
+          {level >= 2 && (
+            <details ref={preparationGuide}>
+              <summary>Prepare a document for Knowledge</summary>
+              <p>
+                Save your SOP as UTF-8 plain text (.txt) or Markdown (.md). Put
+                one clearly labeled time or duration on each line, with a colon
+                between the label and the value. Keep labels distinct across
+                your workspace so Knowledge can cite the exact source line.
+              </p>
+              <pre aria-label="Fictional hotel SOP example">
+                <code>{`# Lantern Cove Hotel - Breakfast
+Breakfast service start time: 06:45.
+Breakfast setup lead time: 30 minutes.`}</code>
+              </pre>
+              <p>
+                A successful upload does not guarantee an answer. Knowledge
+                looks for one explicit fact in a source line. Tables and facts
+                split across lines may yield no verified questions.
+              </p>
+              <p>
+                If you have Q&amp;A access, open the uploaded file and look for
+                <b> Example questions from this document</b>.
+              </p>
+            </details>
+          )}
+          {rows.map((r) => (
+            <div className="row" key={r.id}>
+              <button
+                onClick={() =>
+                  run(async () => D(await api("document", { id: r.id })))
+                }
+              >
+                {r.name}
+              </button>
+              {r.bytes} B{" "}
+              {level === 3 && (
+                <button onClick={() => remove(r.id)}>Delete</button>
+              )}
+            </div>
+          ))}
+        </article>
+        <article>
+          <h2>{detail?.name || "Source preview"}</h2>
+          <pre>
+            {detail?.body ||
+              "Select a file or upload the matching policy from samples."}
+          </pre>
+          {detail && Math.min(levels.module || 0, levels.qa || 0) >= 2 && (
+            <SuggestedQuestions
+              key={`${detail.id}:${examplesRevision}`}
+              api={api}
+              documentId={detail.id}
+              choose={chooseDocumentQuestion}
+              onOpenPreparationGuide={
+                docsLevel >= 2 ? openPreparationGuide : undefined
+              }
+            />
+          )}
+        </article>
+      </section>
+    );
+  return (
+    <section>
+      <article>
+        <h2>Manual actions · {rows.length}</h2>
+        {rows.map((r) => (
+          <div key={r.id}>
+            <h3>{r.title}</h3>
+            <p>{r.description}</p>
+            {r.status} / {r.assignee || "Unassigned"}
+            <div className="row">
+              {r.citation && cite(r.citation)}
+              {level >= 2 && <button onClick={() => X(r)}>Edit</button>}
+              {level === 3 && (
+                <button onClick={() => remove(r.id)}>Delete</button>
+              )}
+            </div>
+          </div>
+        ))}
+        {source}
+      </article>
+      {level >= 2 && (
+        <article>
+          <h2>{edit.id ? "Edit" : "New"} action</h2>
+          <form
+            key={edit.id || 0}
+            onSubmit={(e) => {
+              e.preventDefault();
+              const f = e.currentTarget,
+                d = Object.fromEntries(new FormData(f));
+              run(async () => {
+                await api("save", {
+                  ...d,
+                  id: edit.id || 0,
+                  citation: Number(d.citation) || null,
+                  assignee: d.assignee || null,
+                });
+                f.reset();
+                X({});
+                await load();
+              });
+            }}
+          >
+            <input
+              name="title"
+              required
+              placeholder="Title"
+              defaultValue={edit.title}
+            />
+            <textarea
+              name="description"
+              required
+              placeholder="Describe the work"
+              defaultValue={edit.description}
+            />
+            <select name="status" defaultValue={edit.status}>
+              <option>open</option>
+              <option>doing</option>
+              <option>done</option>
+            </select>
+            <select name="assignee" defaultValue={edit.assignee || ""}>
+              <option value="">Unassigned</option>
+              {people.map((p) => (
+                <option key={p.person}>{p.person}</option>
+              ))}
+            </select>
+            <input
+              type="number"
+              min="1"
+              name="citation"
+              placeholder="Citation number (optional)"
+              defaultValue={edit.citation}
+            />
+            <button>Save action</button>
+            {edit.id && (
+              <button type="button" onClick={() => X({})}>
+                Cancel
+              </button>
+            )}
+          </form>
+        </article>
+      )}
+    </section>
+  );
+}

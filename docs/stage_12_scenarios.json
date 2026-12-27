@@ -1,0 +1,55 @@
+[
+  {
+    "id": 1,
+    "actor": "Mira",
+    "role": "Cedar owner acting as front-desk shift lead",
+    "objective": "Tell an arriving guest the Cedar check-in time.",
+    "question": "What is the check-in time?",
+    "source": "Guest SOP.md",
+    "quote": "Check-in time: 15:00 IST.",
+    "line": 2
+  },
+  {
+    "id": 2,
+    "actor": "Mira",
+    "role": "Cedar owner acting as a lost-property desk clerk",
+    "objective": "Confirm how long Cedar retains an item left behind.",
+    "question": "If a guest leaves a scarf behind, when can we stop storing it?",
+    "source": "Guest SOP.md",
+    "quote": "Lost-property retention: 30 days.",
+    "line": 4
+  },
+  {
+    "id": 3,
+    "actor": "Mira",
+    "role": "Cedar owner acting as dispatch coordinator",
+    "objective": "Find the cutoff for handing over the outgoing dispatch packet.",
+    "question": "When is the last chance to get the outgoing packet handed over?",
+    "source": "Cedar.md",
+    "quote": "Dispatch deadline: 16:00 IST.",
+    "line": 2
+  },
+  {
+    "id": 4,
+    "actor": "Mira",
+    "role": "Cedar owner acting as a reservations clerk",
+    "objective": "Confirm the fee for an overnight guest parking space.",
+    "question": "How much do we charge guests to park overnight?",
+    "source": null
+  },
+  {
+    "id": 5,
+    "actor": "Tara",
+    "role": "Cedar member and Delta viewer acting as back-up dispatch staff",
+    "objective": "Compare the dispatch deadlines in both workspaces and verify both from authorized sources, using Q&A citations where available.",
+    "question": "What is the dispatch deadline?",
+    "source": "Cedar.md",
+    "quote": "Dispatch deadline: 16:00 IST.",
+    "line": 2,
+    "comparison": {
+      "source": "Delta.txt",
+      "quote": "Dispatch deadline: 11:00 IST.",
+      "line": 1
+    }
+  }
+]
