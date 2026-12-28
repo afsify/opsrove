@@ -1,0 +1,50 @@
+name: OpsRove backend CI prerequisites
+
+on:
+  push:
+    branches:
+      - ci/opsrove-backend-prereq
+    paths:
+      - '.github/workflows/backend-prereq.yml'
+      - 'requirements.lock'
+
+permissions:
+  contents: read
+
+jobs:
+  prerequisites:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout public source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Set up exact Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: '3.15.2'
+      - name: Verify locked dependencies on Linux
+        run: |
+          python -c 'import sys; assert sys.version_info[:3] == (3, 15, 2)'
+          python -m venv "$RUNNER_TEMP/opsrove-prereq-venv"
+          "$RUNNER_TEMP/opsrove-prereq-venv/bin/python" -m pip install --index-url https://pypi.org/simple --only-binary=:all: --no-deps -r requirements.lock
+          "$RUNNER_TEMP/opsrove-prereq-venv/bin/python" -m pip check
+          "$RUNNER_TEMP/opsrove-prereq-venv/bin/python" -c 'import psycopg, fastapi; print("Verified Linux Python dependencies")'
+      - name: Install build prerequisites on hosted runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential bison flex libreadline-dev zlib1g-dev libicu-dev libssl-dev pkg-config
+      - name: Verify official PostgreSQL 18.3 source and build with TLS support
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --location --proto '=https' --retry 2 --output postgresql-18.3.tar.bz2 https://ftp.postgresql.org/pub/source/v18.3/postgresql-18.3.tar.bz2
+          printf '%s\n' 'd95663fbbf3a80f81a9d98d895266bdcb74ba274bcc04ef6d76630a72dee016f  postgresql-18.3.tar.bz2' | sha256sum --check --strict
+          tar -xjf postgresql-18.3.tar.bz2
+          cd postgresql-18.3
+          ./configure --prefix="$RUNNER_TEMP/opsrove-pg18.3" --with-ssl=openssl
+          make -j2
+          make install
+          "$RUNNER_TEMP/opsrove-pg18.3/bin/postgres" --version | grep -Fx 'postgres (PostgreSQL) 18.3'
+          "$RUNNER_TEMP/opsrove-pg18.3/bin/pg_config" --configure | grep -F -- '--with-ssl=openssl'
