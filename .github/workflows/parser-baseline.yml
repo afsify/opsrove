@@ -1,0 +1,91 @@
+name: OpsRove published parser regression
+
+on:
+  push:
+    branches:
+      - ci/opsrove-parser-baseline
+    paths:
+      - '.github/workflows/parser-baseline.yml'
+      - 'backend/app/modules/knowledge/service.py'
+      - 'requirements.lock'
+
+permissions:
+  contents: read
+
+jobs:
+  parser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - name: Checkout public source
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - name: Set up exact Python
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: '3.15.2'
+      - name: Install locked wheels on runner
+        run: |
+          python -c 'import sys; assert sys.version_info[:3] == (3, 15, 2)'
+          python -m venv "$RUNNER_TEMP/parser-venv"
+          "$RUNNER_TEMP/parser-venv/bin/python" -m pip install --index-url https://pypi.org/simple --only-binary=:all: --no-deps -r requirements.lock
+          "$RUNNER_TEMP/parser-venv/bin/python" -m pip check
+      - name: Verify exact evidence and abstention without a database
+        run: |
+          "$RUNNER_TEMP/parser-venv/bin/python" - <<'PY'
+          import unittest
+          from backend.app.modules.knowledge.service import (
+              evidence_parts, question_field, supported_passage
+          )
+
+          FIELD = "room inspection deadline"
+          def row(quote, section="Current policy"):
+              return {"quote": quote, "section": section}
+
+          class ParserRegression(unittest.TestCase):
+              def test_plain(self):
+                  r = row("Room inspection deadline: 17:00")
+                  self.assertIs(supported_passage(FIELD, [r]), r)
+
+              def test_bold_exact_quote(self):
+                  r = row("**Room inspection deadline:** 17:00")
+                  self.assertIs(supported_passage(FIELD, [r]), r)
+                  self.assertEqual(r["quote"], "**Room inspection deadline:** 17:00")
+                  self.assertEqual(evidence_parts(r["quote"]), (FIELD, "17:00"))
+
+              def test_bold_tab(self):
+                  r = row("**Room inspection deadline:**\t17:00")
+                  self.assertIs(supported_passage(FIELD, [r]), r)
+
+              def test_bold_label_colon_outside(self):
+                  self.assertIsNone(supported_passage(FIELD, [row("**Room inspection deadline**: 17:00")]))
+
+              def test_entire_line_bold(self):
+                  self.assertIsNone(supported_passage(FIELD, [row("**Room inspection deadline: 17:00**")]))
+
+              def test_wrong_field(self):
+                  self.assertIsNone(supported_passage(FIELD, [row("Proposed room inspection deadline: 17:00")]))
+
+              def test_invalid_time(self):
+                  self.assertIsNone(supported_passage(FIELD, [row("Room inspection deadline: 25:00")]))
+
+              def test_ambiguous_value(self):
+                  self.assertIsNone(supported_passage(FIELD, [row("Room inspection deadline: 17:00 or 18:00")]))
+
+              def test_duplicate_evidence(self):
+                  self.assertIsNone(supported_passage(FIELD, [row("Room inspection deadline: 17:00")] * 2))
+
+              def test_conflict(self):
+                  self.assertIsNone(supported_passage(FIELD, [row("Room inspection deadline: 17:00"), row("**Room inspection deadline:** 18:00")]))
+
+              def test_old_section(self):
+                  self.assertIsNone(supported_passage(FIELD, [row("Room inspection deadline: 17:00", "Archived policy")]))
+
+              def test_question_forms(self):
+                  self.assertEqual(question_field("What is the room inspection deadline?"), FIELD)
+                  self.assertEqual(question_field("Can you tell me what the room inspection deadline is?"), FIELD)
+                  self.assertIsNone(question_field("Is the room inspection deadline 17:00?"))
+
+          unittest.main(verbosity=2)
+          PY
