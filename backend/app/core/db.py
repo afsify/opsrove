@@ -52,9 +52,26 @@ def _open(role, password_file, database):
     return c
 
 
-def _role_connection(role, database=APP_DB, schema=APP_SCHEMA):
-    c = _open(role, ROLE_FILES[role], database)
+def _role_connection(
+    role, database=APP_DB, schema=APP_SCHEMA, *, connection_factory=None
+):
+    """Prepare the role connection before handing it to the caller.
+
+    An injected factory supplies a fresh runtime connection with dictionary rows.
+    The caller still owns the connection context.
+    """
+    if connection_factory is None:
+        c = _open(role, ROLE_FILES[role], database)
+    else:
+        if role != RUNTIME:
+            raise ValueError("An injected connection requires the runtime role")
+        c = connection_factory()
     try:
+        if connection_factory is not None:
+            if c.autocommit:
+                raise RuntimeError("Expected a connection with autocommit disabled")
+            if not c.pgconn.used_password:
+                raise RuntimeError("Expected password authentication")
         c.execute(
             sql.SQL("set search_path to {}, pg_temp").format(sql.Identifier(schema))
         )

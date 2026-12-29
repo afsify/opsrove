@@ -133,11 +133,19 @@ SUGGESTION_LIMIT = 6
 
 
 def evidence_parts(quote):
-    # Unwrap only **Label:** before parsing. Keep the original quote for citations.
+    # Allow one list marker with ordinary spacing before a complete bold label.
+    # Only the parsing copy changes. Citations use the original quote.
+    list_prefix = r"(?: {0,3}(?:[-+*]|[0-9]{1,9}[.)]) {1,4})?"
     line = re.sub(
-        r"^\*\*([a-z][a-z0-9 -]{1,60}):\*\*(?=[ \t])",
+        rf"^{list_prefix}\*\*([a-z][a-z0-9 -]{{1,60}}):\*\*(?=[ \t])",
         r"\1:",
         quote,
+        flags=re.IGNORECASE | re.ASCII,
+    )
+    line = re.sub(
+        rf"^{list_prefix}\*\*([a-z][a-z0-9 -]{{1,60}})\*\*:(?=[ \t])",
+        r"\1:",
+        line,
         flags=re.IGNORECASE | re.ASCII,
     )
     key, _, value = line.partition(":")
