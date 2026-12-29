@@ -15,10 +15,21 @@ from backend.app.core.db import (
     migrate,
 )
 
+_EXISTING = object()
+
 
 @contextmanager
-def fixture():
-    with _open(ADMIN, ROLE_FILES[ADMIN], TEST_DB) as admin:
+def fixture(*, isolated=_EXISTING):
+    if isolated is _EXISTING:
+        admin_connection = _open(ADMIN, ROLE_FILES[ADMIN], TEST_DB)
+    else:
+        from opsrove_isolation import IsolatedTarget, isolated_admin, isolated_runtime
+
+        if not isinstance(isolated, IsolatedTarget):
+            raise ValueError("An explicit isolated fixture needs a validated target")
+        admin_connection = isolated_admin(isolated)
+
+    with admin_connection as admin:
         owned = admin.execute(
             "select pg_get_userbyid(datdba) = current_user owned from pg_database where datname=current_database()"
         ).fetchone()
@@ -37,7 +48,14 @@ def fixture():
         admin.commit()
 
         def runtime():
-            return _role_connection(RUNTIME, TEST_DB, name)
+            if isolated is _EXISTING:
+                return _role_connection(RUNTIME, TEST_DB, name)
+            return _role_connection(
+                RUNTIME,
+                isolated.database,
+                name,
+                connection_factory=lambda: isolated_runtime(isolated),
+            )
 
         try:
             yield admin, runtime, name
