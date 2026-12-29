@@ -1,6 +1,7 @@
 """Call run(target) only on a qualified synthetic checkout whose build is fresh."""
 
 import hashlib
+import os
 import secrets
 import socket
 import subprocess
@@ -12,7 +13,47 @@ from unittest.mock import patch
 import uvicorn
 from opsrove_fixture import fixture
 from opsrove_isolation import IsolatedTarget
-from stage_12_walkthrough import auth, db, main, prepare
+from fastapi.testclient import TestClient
+
+# Local HTTP is confined to the existing loopback-only app and this job.
+os.environ["OPS_LOCAL_HTTP"] = "1"
+from backend.app import main
+from backend.app.core import auth, db
+
+
+def prepare(admin, password):
+    """Seed only the fictional accounts and one Delta document the smoke uses."""
+    if auth.ORIGIN != "http://127.0.0.1:8765":
+        raise RuntimeError("Unexpected synthetic browser origin")
+    for name in ("Mira", "Nila", "Tara"):
+        auth.provision(admin, name, password)
+    admin.commit()
+    for org, owner in (("Cedar", "Mira"), ("Delta", "Nila")):
+        with TestClient(main.app, base_url=auth.ORIGIN) as client:
+            origin = {"Origin": auth.ORIGIN}
+            response = client.post(
+                "/api/login", headers=origin, json={"username": owner, "password": password}
+            )
+            if response.status_code != 200:
+                raise RuntimeError("Synthetic fixture login failed")
+            session = client.get("/api/session")
+            if session.status_code != 200:
+                raise RuntimeError("Synthetic fixture session lookup failed")
+            headers = {**origin, "X-CSRF-Token": session.json()["csrf"]}
+            activation = client.post(
+                f"/api/{org}/activate", headers=headers, json={"consent": True}
+            )
+            if activation.status_code != 200:
+                raise RuntimeError("Synthetic fixture activation failed")
+            if org == "Delta":
+                document = client.post(
+                    "/api/Delta/upload",
+                    params={"name": "Delta.txt"},
+                    headers={**headers, "Content-Type": "application/octet-stream"},
+                    content=b"# Fictional Delta procedure\nDispatch deadline: 09:00.\n",
+                )
+                if document.status_code != 200:
+                    raise RuntimeError("Synthetic Delta document upload failed")
 
 
 def counters(admin):
@@ -26,26 +67,35 @@ def counters(admin):
 def run(target):
     if not isinstance(target, IsolatedTarget):
         raise TypeError("An explicit isolated target is required")
+    print("Browser CI: source and build verification", flush=True)
     here = Path(__file__).resolve().parent
-    expected_sources = {'backend/app/modules/knowledge/service.py': 'd0421766843485787c03e1f455465f2c2b52b3829aad6be4ebeac305603df5ab', 'frontend/src/features/knowledge/SuggestedQuestions.tsx': 'c7c486205d780bddea043cca475423b358beba9e9c4a5292e143d9e66cf43dbd', 'frontend/src/features/knowledge/selectionPolicy.ts': 'b9d6218a72490b7042be68c84bbaef7239989558dab35324b8b6c1747917dd32'}
+    expected_sources = {
+        "backend/app/modules/knowledge/service.py": "c37c0d1a113e1e127b69dd7fdfbc9ba9670519031afadda074e6f5af83cbc07e",
+        "frontend/src/features/knowledge/SuggestedQuestions.tsx": "c7c486205d780bddea043cca475423b358beba9e9c4a5292e143d9e66cf43dbd",
+        "frontend/src/features/knowledge/selectionPolicy.ts": "b9d6218a72490b7042be68c84bbaef7239989558dab35324b8b6c1747917dd32",
+    }
     sources = []
     for name, expected in expected_sources.items():
         path = db.root / name
-        assert hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == expected
+        if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+            raise RuntimeError(f"Browser source hash mismatch: {name}")
         sources.append(path)
     built = db.root / "frontend/dist/index.html"
-    assert built.stat().st_mtime_ns >= max(path.stat().st_mtime_ns for path in sources)
+    if not built.is_file() or built.stat().st_mtime_ns < max(path.stat().st_mtime_ns for path in sources):
+        raise RuntimeError("Browser build missing or stale")
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 8765))
     password = secrets.token_urlsafe(24)
     with fixture(isolated=target) as (admin, runtime, _), patch.object(main, "connect", runtime):
-        prepare(admin, runtime, password)
+        print("Browser CI: synthetic fixture preparation", flush=True)
+        prepare(admin, password)
         before = counters(admin)
         admin.commit()
         server = uvicorn.Server(uvicorn.Config(
             main.app, host="127.0.0.1", port=8765, access_log=False, proxy_headers=False
         ))
         thread = threading.Thread(target=server.run, daemon=True)
+        print("Browser CI: loopback server startup", flush=True)
         thread.start()
         try:
             for _ in range(100):
@@ -54,10 +104,12 @@ def run(target):
                 time.sleep(0.1)
             if not server.started:
                 raise RuntimeError("Loopback server did not start")
+            print("Browser CI: Chromium acceptance", flush=True)
             subprocess.run(
                 ["node", str(here / "smoke_stage25_candidate.mjs")], cwd=db.root,
                 input=password.encode(), check=True, timeout=100,
             )
+            print("Browser CI: citation and ask accounting", flush=True)
             after = counters(admin)
             assert all(after[key] - before[key] == 1 for key in before)
         finally:
