@@ -10,31 +10,65 @@ import psycopg
 from fastapi.testclient import TestClient
 
 
+BOOT_PROBE = """
+import sys
+from unittest.mock import patch
+
+mode = sys.argv[1]
+status = 0
+marker = "local defaults accepted"
+with patch("psycopg.connect", side_effect=RuntimeError("Bootstrap connection forbidden")) as connect:
+    try:
+        from backend.app import main
+        from backend.app.core import db
+    except ValueError:
+        status, marker = 23, "configuration rejected"
+    except Exception:
+        status, marker = 24, "unexpected startup error"
+    else:
+        if mode == "reject":
+            status, marker = 25, "invalid startup accepted"
+        elif not (
+            main.connect is db.connect
+            and main.app_origin == "https://127.0.0.1:8765"
+            and main.allowed_hosts == ["127.0.0.1"]
+            and main.secure_cookie
+        ):
+            status, marker = 26, "local defaults differ"
+    if connect.called:
+        status, marker = 27, "database connection attempted"
+print(marker)
+raise SystemExit(status)
+"""
+
+
 def check_boot_modes(env):
     local = {key: value for key, value in env.items() if not key.startswith("OPS_")}
-    local_code = (
-        "from backend.app import main; from backend.app.core import db;"
-        "assert main.connect is db.connect;"
-        "assert main.app_origin == 'https://127.0.0.1:8765';"
-        "assert main.allowed_hosts == ['127.0.0.1'] and main.secure_cookie"
+    cases = (
+        ("local defaults", local),
+        ("unknown mode", local | {"OPS_MODE": "invalid"}),
+        ("missing hosted settings", local | {"OPS_MODE": "hosted"}),
+        ("insecure hosted cookie", env | {"OPS_COOKIE_SECURE": "0"}),
+        ("hosted local-HTTP override", env | {"OPS_LOCAL_HTTP": "1"}),
     )
-    subprocess.run([sys.executable, "-B", "-c", local_code], env=local, check=True, timeout=10)
-    rejected = (
-        local | {"OPS_MODE": "invalid"},
-        local | {"OPS_MODE": "hosted"},
-        env | {"OPS_COOKIE_SECURE": "0"},
-        env | {"OPS_LOCAL_HTTP": "1"},
-    )
-    for invalid in rejected:
+    outcomes = {
+        0: "local defaults accepted",
+        23: "configuration rejected",
+        24: "unexpected startup error",
+        25: "invalid startup accepted",
+        26: "local defaults differ",
+        27: "database connection attempted",
+    }
+    for number, (name, values) in enumerate(cases, 1):
+        expected = 0 if number == 1 else 23
+        print(f"Hosted startup case {number}: {name}", flush=True)
         result = subprocess.run(
-            [sys.executable, "-B", "-c",
-             "from unittest.mock import patch;"
-             "p=patch('psycopg.connect',side_effect=AssertionError('unexpected connection'));"
-             "p.start(); from backend.app import main"],
-            env=invalid, capture_output=True, timeout=10,
+            [sys.executable, "-B", "-c", BOOT_PROBE, "local" if expected == 0 else "reject"],
+            env=values, capture_output=True, timeout=10, text=True,
         )
-        assert result.returncode != 0 and b"ValueError:" in result.stderr
-        assert b"unexpected connection" not in result.stderr
+        if result.returncode != expected or result.stdout.strip() != outcomes[expected]:
+            observed = outcomes.get(result.returncode, "probe failed")
+            raise AssertionError(f"Hosted startup case {number} failed: {observed}")
 
 
 def check_hosted(admin, port, ca, wrong_ca, password):
