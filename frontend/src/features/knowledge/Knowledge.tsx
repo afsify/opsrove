@@ -19,6 +19,8 @@ type Search =
   | { phase: "result"; answer: Answer; question: string | null };
 
 type DocumentTarget = "library" | "upload";
+const ACTION_STATUSES = { open: "Open", doing: "In progress", done: "Done" } as const;
+type ActionStatus = keyof typeof ACTION_STATUSES;
 
 // Match names only, against the current workspace's already authorized rows.
 function matchesDocumentName(name: string, filter: string) {
@@ -78,6 +80,12 @@ export function Knowledge({
   const librarySearch = useRef<HTMLInputElement>(null);
   const [documentFilter, setDocumentFilter] = useState("");
   const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const [actionSearch, setActionSearch] = useState("");
+  const [actionStatus, setActionStatus] = useState("all");
+  const [actionsLoaded, setActionsLoaded] = useState(false);
+  const actionSearchInput = useRef<HTMLInputElement>(null);
+  const actionStatusInput = useRef<HTMLSelectElement>(null);
+  const focusActionStatus = useRef(false);
   const documentPreview = useRef<{
     id: number;
     controller: AbortController;
@@ -115,7 +123,10 @@ export function Knowledge({
         setLibraryLoaded(true);
       }
       R(result);
-      if (tab === "actions") P(await api("people"));
+      if (tab === "actions") {
+        setActionsLoaded(true);
+        P(await api("people"));
+      }
     }
   };
   useLayoutEffect(
@@ -152,6 +163,12 @@ export function Knowledge({
   useLayoutEffect(() => {
     if (tab === "qa" && focusQuestion) questionInput.current?.focus();
   }, [tab, focusQuestion]);
+  useLayoutEffect(() => {
+    if (tab === "actions" && edit.id && focusActionStatus.current) {
+      focusActionStatus.current = false;
+      actionStatusInput.current?.focus();
+    }
+  }, [tab, edit]);
   useEffect(() => {
     if (tab === "qa") return;
     run(async () => {
@@ -568,15 +585,60 @@ The visitor badge limit is 12 badges.`}</code>
       </section>
     );
   }
+  const actionQuery = actionSearch.trim().toLowerCase();
+  const actionFiltersActive = actionStatus !== "all" || actionSearch !== "";
+  const visibleActions = rows.filter((row) =>
+    (actionStatus === "all" || row.status === actionStatus) &&
+    (row.title.toLowerCase().includes(actionQuery) ||
+      row.description.toLowerCase().includes(actionQuery)),
+  );
   return (
     <section>
       <article>
         <h2>Manual actions · {rows.length}</h2>
-        {rows.map((r) => (
+        <div className="row">
+          <label>
+            Search actions
+            <input
+              ref={actionSearchInput}
+              type="search"
+              value={actionSearch}
+              onChange={(event) => setActionSearch(event.target.value)}
+            />
+          </label>
+          <label>
+            Filter by status
+            <select value={actionStatus} onChange={(event) => setActionStatus(event.target.value)}>
+              <option value="all">All statuses</option>
+              {Object.entries(ACTION_STATUSES).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
+            </select>
+          </label>
+          {actionFiltersActive && (
+            <button type="button" onClick={() => {
+              setActionSearch("");
+              setActionStatus("all");
+              actionSearchInput.current?.focus();
+            }}>
+              Clear action filters
+            </button>
+          )}
+        </div>
+        {actionsLoaded && (actionFiltersActive || rows.length === 0) && (
+          <p role="status">
+            {rows.length === 0
+              ? "No actions in this workspace."
+              : visibleActions.length === 0
+                ? "No actions match your filters."
+                : `${visibleActions.length} of ${rows.length} actions`}
+          </p>
+        )}
+        {visibleActions.map((r) => (
           <div key={r.id}>
             <h3>{r.title}</h3>
             <p>{r.description}</p>
-            {r.status} / {r.assignee || "Unassigned"}
+            <p>{ACTION_STATUSES[r.status as ActionStatus] ?? r.status} / {r.assignee || "Unassigned"}</p>
             <div className="row">
               {r.citation && cite(r.citation)}
               {level >= 2 && (
@@ -584,6 +646,19 @@ The visitor badge limit is 12 badges.`}</code>
                   discardActionDraft();
                   X(r);
                 }}>Edit</button>
+              )}
+              {level >= 2 && (
+                <button
+                  type="button"
+                  aria-label={`Change status for ${r.title}`}
+                  disabled={!!actionDraft || !!edit.id}
+                  onClick={() => {
+                    focusActionStatus.current = true;
+                    X(r);
+                  }}
+                >
+                  Change status
+                </button>
               )}
               {level === 3 && (
                 <button onClick={() => remove(r.id)}>Delete</button>
@@ -649,10 +724,10 @@ The visitor badge limit is 12 badges.`}</code>
               placeholder="Describe the work"
               defaultValue={edit.description}
             />
-            <select name="status" defaultValue={edit.status}>
-              <option>open</option>
-              <option>doing</option>
-              <option>done</option>
+            <select ref={actionStatusInput} aria-label="Action status" name="status" defaultValue={edit.status}>
+              {Object.entries(ACTION_STATUSES).map(([value, label]) => (
+                <option key={value} value={value}>{label}</option>
+              ))}
             </select>
             <select name="assignee" defaultValue={edit.assignee || ""}>
               <option value="">Unassigned</option>

@@ -8,6 +8,7 @@ import {
   assertActionDraftWorkspaceReset,
   assertAuthorizedActionDraft,
 } from "./stage32_action_draft_acceptance.mjs";
+import { assertActionFiltersAndWorkspaceReset, assertActionStatusUsesExplicitSave } from "./stage33_action_list_acceptance.mjs";
 
 const { chromium } = createRequire(
   new URL("../frontend/package.json", import.meta.url),
@@ -32,11 +33,12 @@ async function signIn(name, width) {
   return page;
 }
 
-async function asOwner() {
+async function asOwner(org = "Cedar") {
+  assert.ok(org === "Cedar" || org === "Delta");
   const context = await browser.newContext();
   const response = await context.request.post(base + "/api/login", {
     headers: { Origin: base },
-    data: { username: "Mira", password },
+    data: { username: org === "Cedar" ? "Mira" : "Nila", password },
   });
   assert.equal(response.status(), 200);
   const { csrf } = await (
@@ -45,7 +47,7 @@ async function asOwner() {
   return async (op, data = {}, file) => {
     const headers = { Origin: base, "X-CSRF-Token": csrf };
     if (file) headers["Content-Type"] = "application/octet-stream";
-    const res = await context.request.post(base + "/api/Cedar/" + op, {
+    const res = await context.request.post(base + "/api/" + org + "/" + op, {
       headers,
       data: file ?? data,
     });
@@ -256,8 +258,44 @@ async function runActionDraftSmoke() {
   pass("deleted citation cannot seed an action draft");
 }
 
+async function runActionListSmoke(citation) {
+  assert.ok(Number.isSafeInteger(citation) && citation > 0);
+  const cedarOwner = await asOwner();
+  const deltaOwner = await asOwner("Delta");
+  const seed = async (owner, fields) => {
+    const payload = { assignee: null, citation: null, ...fields };
+    const { id } = await owner("save", payload);
+    assert.ok(Number.isSafeInteger(id));
+    return { id, ...payload };
+  };
+  const open = await seed(cedarOwner, {
+    title: "Fictional tray follow-up", description: "Check the simulated handover tray.",
+    status: "open", assignee: "Tara", citation,
+  });
+  const done = await seed(cedarOwner, {
+    title: "Fictional label review", description: "Check violet packing labels.",
+    status: "done",
+  });
+  const delta = await seed(deltaOwner, {
+    title: "Fictional Delta rack review", description: "Review the imagined rack checklist.",
+    status: "open",
+  });
+
+  await withDraftPage("Tara", (page) => assertActionFiltersAndWorkspaceReset(page, open, done, delta));
+  pass("combined action filters, reset on workspace change, and viewer controls");
+  await withDraftPage("Tara", async (page) => {
+    await assertActionStatusUsesExplicitSave(page, open);
+    await page.getByRole("button", { name: "Clear action filters", exact: true }).click();
+    await page.getByRole("searchbox", { name: "Search actions" }).fill("  TRAY FOLLOW-UP  ");
+    await page.getByRole("heading", { name: open.title, exact: true }).waitFor();
+    await page.getByRole("heading", { name: done.title, exact: true }).waitFor({ state: "hidden" });
+  });
+  pass("title search and explicit status Save preserve the existing citation");
+}
+
 try {
   if (process.argv[2] === "--stage32-action-draft") await runActionDraftSmoke();
+  else if (process.argv[2] === "--stage33-action-list") await runActionListSmoke(Number(process.argv[3]));
   else await runPriorSmoke();
 } finally {
   await browser.close();

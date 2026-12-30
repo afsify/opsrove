@@ -64,6 +64,32 @@ def counters(admin):
     """).fetchone()
 
 
+def seed_action_list_evidence(admin):
+    # Disposable CI fixture only. Seed one fictional citation without issuing
+    # an ask or relying on the previous phase's intentionally deleted source.
+    quote = "Fictional handover tray awaiting review."
+    document = admin.execute(
+        "insert into documents(org,name,body) values (%s,%s,%s) returning id",
+        ("Cedar", "Fictional Action List Source.md", f"# Current\n{quote}\n"),
+    ).fetchone()["id"]
+    passage = admin.execute(
+        "insert into passages(org,doc,section,first_line,last_line,quote) "
+        "values (%s,%s,%s,%s,%s,%s) returning id",
+        ("Cedar", document, "Current", 2, 2, quote),
+    ).fetchone()["id"]
+    return admin.execute(
+        "insert into citations(org,passage) values (%s,%s) returning id", ("Cedar", passage),
+    ).fetchone()["id"]
+
+
+def action_list_counters(admin):
+    return admin.execute("""
+        select (select count(*) from actions) as actions,
+               (select coalesce(sum(total), 0) from usage where operation='save') as saves,
+               (select count(*) from audit where operation='save') as save_audits
+    """).fetchone()
+
+
 def run(target):
     if not isinstance(target, IsolatedTarget):
         raise TypeError("An explicit isolated target is required")
@@ -72,7 +98,7 @@ def run(target):
     expected_sources = {
         "frontend/src/features/knowledge/EvidencePanel.tsx": "f76b8ad8c935b46c37d44bdd562c2adb76d17c8b071a2872e083a20e3920c354",
         "frontend/src/features/platform/Workspace.tsx": "e16419512144e1153e4c316e5e1224f0f04900127a83db55715a04e479002df2",
-        "frontend/src/features/knowledge/Knowledge.tsx": "bf965a70006e1b6d7e644d1c8242ed63fa4e08f0f94e5a0db8c162410c4f6dde",
+        "frontend/src/features/knowledge/Knowledge.tsx": "5ca75788bb4dd203ada92d1f6cd183a49490b0f14da51a15f2d49b27dd443686",
         "frontend/src/main.tsx": "80cb398cddc4736f90fa6944806a2c5ff6515a9679130bab84929ccf74a0399b",
         "backend/app/modules/knowledge/service.py": "409a1f69de6a6038a0a2da386004a23901114effcc464a1bae60fb1737204aea",
         "frontend/src/features/knowledge/SuggestedQuestions.tsx": "c7c486205d780bddea043cca475423b358beba9e9c4a5292e143d9e66cf43dbd",
@@ -127,6 +153,26 @@ def run(target):
             assert drafts_after["asks"] - after["asks"] == 6
             assert drafts_after["ask_audits"] - after["ask_audits"] == 6
             assert admin.execute("select count(*) n from actions").fetchone()["n"] - actions_before == 1
+            action_list_before = action_list_counters(admin)
+            citation = seed_action_list_evidence(admin)
+            admin.commit()
+            print("Browser CI: action list and explicit status transition", flush=True)
+            subprocess.run(
+                ["node", str(here / "smoke_stage25_candidate.mjs"), "--stage33-action-list", str(citation)],
+                cwd=db.root, input=password.encode(), check=True, timeout=100,
+            )
+            action_list_after = action_list_counters(admin)
+            assert {key: action_list_after[key] - action_list_before[key] for key in action_list_before} == {
+                "actions": 3, "saves": 4, "save_audits": 4,
+            }
+            list_evidence = counters(admin)
+            assert list_evidence["asks"] == drafts_after["asks"]
+            assert list_evidence["ask_audits"] == drafts_after["ask_audits"]
+            assert list_evidence["citations"] == drafts_after["citations"] + 1
+            assert admin.execute(
+                "select status,citation from actions where org=%s and title=%s",
+                ("Cedar", "Fictional tray follow-up"),
+            ).fetchone() == {"status": "doing", "citation": citation}
         finally:
             server.should_exit = True
             thread.join(10)
