@@ -165,7 +165,7 @@ function App() {
             <div className="grid">
               {[
                 "Documents|Upload private Markdown and plain text. Each organization has its own library.",
-                "Evidence Q&A|Look up explicit times and durations. Unsupported questions stay unanswered.",
+                "Evidence Q&A|Look up explicit clock times, durations, and count limits with source citations.",
                 "Manual actions|Assign work, attach a citation and follow progress through completion.",
               ].map((x, i) => (
                 <article key={x}>

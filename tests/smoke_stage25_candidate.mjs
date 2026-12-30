@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { assertDeletedSelectionClears, assertLibraryDiscovery } from "./stage31_library_acceptance.mjs";
 
 const { chromium } = createRequire(
   new URL("../frontend/package.json", import.meta.url),
@@ -150,6 +151,33 @@ try {
   assert.equal(t.asks(), 0);
   await t.page.close();
   pass("focus-safe selection, explicit exact citation, cross-workspace cancellation");
+
+  const library = workflow(await signIn("Tara", 1240));
+  await assertLibraryDiscovery(library.page);
+  assert.equal(library.asks(), 0);
+  await library.page.close();
+  pass("name-only library filter, clear, retained selection, and workspace reset");
+
+  const removal = workflow(await signIn("Mira", 1240));
+  const summary = removal.page.getByText("Prepare a document for Knowledge", { exact: true });
+  await summary.click();
+  const guide = removal.page.locator("details").filter({ has: summary });
+  const examples = guide.locator("pre");
+  await examples.waitFor();
+  const prepared = await examples.textContent();
+  for (const example of [
+    "The reception shift start time is 08:00.",
+    "The equipment inspection interval is 7 days.",
+    "The visitor badge limit is 12 badges.",
+  ]) {
+    assert.ok(prepared.includes(example));
+  }
+  await assertDeletedSelectionClears(removal.page);
+  await removal.button("Q&A").click();
+  await removal.page.getByText(/explicit clock time, duration, or count limit/).waitFor();
+  assert.equal(removal.asks(), 0);
+  await removal.page.close();
+  pass("authorized upload and deletion clear selection; updated guidance is visible");
 } finally {
   await browser.close();
 }

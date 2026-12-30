@@ -20,6 +20,11 @@ type Search =
 
 type DocumentTarget = "library" | "upload";
 
+// Match names only, against the current workspace's already authorized rows.
+function matchesDocumentName(name: string, filter: string) {
+  return name.toLowerCase().includes(filter.trim().toLowerCase());
+}
+
 export function Knowledge({
   api,
   run,
@@ -60,6 +65,13 @@ export function Knowledge({
   const uploadInput = useRef<HTMLInputElement>(null);
   const preparationGuide = useRef<HTMLDetailsElement>(null);
   const libraryHeading = useRef<HTMLHeadingElement>(null);
+  const librarySearch = useRef<HTMLInputElement>(null);
+  const [documentFilter, setDocumentFilter] = useState("");
+  const [libraryLoaded, setLibraryLoaded] = useState(false);
+  const documentPreview = useRef<{
+    id: number;
+    controller: AbortController;
+  } | null>(null);
   const askRequest = useRef<AbortController | null>(null);
   const [search, setSearch] = useState<Search>({ phase: "idle" });
   const answer =
@@ -84,11 +96,25 @@ export function Knowledge({
   );
   const load = async () => {
     if (level && tab !== "qa") {
-      R(await api(tab));
+      const result = await api(tab);
+      if (tab === "documents") {
+        const selected = documentPreview.current;
+        if (selected && !result.some((row: { id: number }) => row.id === selected.id)) {
+          clearDocumentPreview();
+        }
+        setLibraryLoaded(true);
+      }
+      R(result);
       if (tab === "actions") P(await api("people"));
     }
   };
-  useLayoutEffect(() => () => askRequest.current?.abort(), []);
+  useLayoutEffect(
+    () => () => {
+      askRequest.current?.abort();
+      documentPreview.current?.controller.abort();
+    },
+    [],
+  );
   useLayoutEffect(() => {
     if (tab === "qa" && focusQuestion) questionInput.current?.focus();
   }, [tab, focusQuestion]);
@@ -161,13 +187,47 @@ export function Knowledge({
     setQuestion(next);
   }
 
+  function clearDocumentPreview() {
+    documentPreview.current?.controller.abort();
+    documentPreview.current = null;
+    D(null);
+  }
+
+  function changeDocumentFilter(next: string) {
+    const selected = documentPreview.current;
+    if (
+      selected &&
+      !rows.some(
+        (row) => row.id === selected.id && matchesDocumentName(row.name, next),
+      )
+    ) {
+      clearDocumentPreview();
+    }
+    setDocumentFilter(next);
+  }
+
+  function selectDocument(id: number) {
+    clearDocumentPreview();
+    const request = { id, controller: new AbortController() };
+    documentPreview.current = request;
+    const { signal } = request.controller;
+    run(async () => {
+      try {
+        const selected = await api("document", { id }, undefined, signal);
+        if (!signal.aborted && documentPreview.current === request) D(selected);
+      } catch (error) {
+        if (!signal.aborted) throw error;
+      }
+    });
+  }
+
   if (!level) return <p>Access is disabled for this area.</p>;
   const remove = (id: number) =>
     run(async () => {
       if (confirm("Permanently delete this item?")) {
         if (tab === "documents") clearRecovery();
         await api(tab === "actions" ? "drop" : "remove", { id });
-        D(null);
+        if (documentPreview.current?.id === id) clearDocumentPreview();
         X({});
         await load();
       }
@@ -216,8 +276,8 @@ export function Knowledge({
       <article>
         <h2>Ask your documents</h2>
         <p>
-          Use “What is the …?” for one explicit time or duration. Requires
-          document view access.
+          Use “What is the …?” for an explicit clock time, duration, or count limit.
+          Requires document view access.
         </p>
         {level >= 2 && (
           <form
@@ -227,9 +287,8 @@ export function Knowledge({
             }}
           >
             <p id="sop-question-hint">
-              Use the exact label of a time or duration in your SOP. For
-              example, "Can you tell me what the robe warmer preheat duration
-              is?" Knowledge needs one unambiguous source line.
+              Use the exact label from your SOP. For example, “What is the
+              visitor badge limit?” Knowledge needs one unambiguous source line.
             </p>
             <input
               required
@@ -340,13 +399,44 @@ export function Knowledge({
     guide.querySelector("summary")?.focus();
   }
 
-  if (tab === "documents")
+  if (tab === "documents") {
+    const visibleRows = rows.filter((row) => matchesDocumentName(row.name, documentFilter));
+    const selectedRow = detail && visibleRows.find((row) => row.id === detail.id);
     return (
       <section>
         <article>
           <h2 ref={libraryHeading} tabIndex={-1}>
             Library · {rows.length}
           </h2>
+          <label>
+            Filter documents by name
+            <input
+              ref={librarySearch}
+              type="search"
+              value={documentFilter}
+              onChange={(event) => changeDocumentFilter(event.target.value)}
+            />
+          </label>
+          {documentFilter && (
+            <button
+              type="button"
+              onClick={() => {
+                changeDocumentFilter("");
+                librarySearch.current?.focus();
+              }}
+            >
+              Clear filter
+            </button>
+          )}
+          {libraryLoaded && (documentFilter.trim() || rows.length === 0) && (
+            <p role="status">
+              {rows.length === 0
+                ? "No documents in this workspace."
+                : visibleRows.length === 0
+                  ? "No documents match this name."
+                  : `${visibleRows.length} of ${rows.length} documents`}
+            </p>
+          )}
           {level >= 2 && (
             <label>
               Upload .txt or .md
@@ -375,20 +465,25 @@ export function Knowledge({
             <details ref={preparationGuide}>
               <summary>Prepare a document for Knowledge</summary>
               <p>
-                Save your SOP as UTF-8 plain text (.txt) or Markdown (.md). Put
-                one clearly labeled time or duration on each line, with a colon
-                between the label and the value. Keep labels distinct across
-                your workspace so Knowledge can cite the exact source line.
+                Save your SOP as UTF-8 plain text (.txt) or Markdown (.md). Keep
+                each fact on one line and use distinct labels. Clock times and
+                durations can use a label and colon. The examples below also
+                show supported complete sentences for a start time, an
+                inspection interval, and a count limit.
               </p>
               <pre aria-label="Fictional hotel SOP example">
                 <code>{`# Lantern Cove Hotel - Breakfast
 Breakfast service start time: 06:45.
-Breakfast setup lead time: 30 minutes.`}</code>
+Breakfast setup lead time: 30 minutes.
+The reception shift start time is 08:00.
+The equipment inspection interval is 7 days.
+The visitor badge limit is 12 badges.`}</code>
               </pre>
               <p>
-                A successful upload does not guarantee an answer. Knowledge
-                looks for one explicit fact in a source line. Tables and facts
-                split across lines may yield no verified questions.
+                For a count sentence, use a named limit or capacity and a positive
+                whole number of badges, items, packages, boxes, or visitors.
+                Ask using the exact label. A table or conditional rule may
+                leave Knowledge without a verifiable source line.
               </p>
               <p>
                 If you have Q&amp;A access, open the uploaded file and look for
@@ -396,13 +491,9 @@ Breakfast setup lead time: 30 minutes.`}</code>
               </p>
             </details>
           )}
-          {rows.map((r) => (
+          {visibleRows.map((r) => (
             <div className="row" key={r.id}>
-              <button
-                onClick={() =>
-                  run(async () => D(await api("document", { id: r.id })))
-                }
-              >
+              <button onClick={() => selectDocument(r.id)}>
                 {r.name}
               </button>
               {r.bytes} B{" "}
@@ -413,12 +504,15 @@ Breakfast setup lead time: 30 minutes.`}</code>
           ))}
         </article>
         <article>
-          <h2>{detail?.name || "Source preview"}</h2>
+          <h2>{selectedRow?.name || "Source preview"}</h2>
+          {selectedRow && (
+            <p>Version {selectedRow.version} · {selectedRow.bytes} B</p>
+          )}
           <pre>
-            {detail?.body ||
+            {(selectedRow && detail.body) ||
               "Select a file or upload the matching policy from samples."}
           </pre>
-          {detail && Math.min(levels.module || 0, levels.qa || 0) >= 2 && (
+          {selectedRow && Math.min(levels.module || 0, levels.qa || 0) >= 2 && (
             <SuggestedQuestions
               key={`${detail.id}:${examplesRevision}`}
               api={api}
@@ -432,6 +526,7 @@ Breakfast setup lead time: 30 minutes.`}</code>
         </article>
       </section>
     );
+  }
   return (
     <section>
       <article>
