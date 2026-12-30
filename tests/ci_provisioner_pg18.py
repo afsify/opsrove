@@ -156,10 +156,12 @@ def check_provisioning(bootstrap, attest, port, ca, wrong_ca, passwords):
          NILA_PASSWORD=secrets.token_urlsafe(48))
     assert snapshot() == original
     with target() as connection:
+        connection.execute("set search_path to opsrove_app, pg_catalog, pg_temp")
         connection.execute("update opsrove_app.users set active=false where id='Sam'")
     deny("fixture roster drift", REFUSED + "Unexpected fixture roster, permissions or migration ledger")
     assert snapshot() == original
     with target() as connection:
+        connection.execute("set search_path to opsrove_app, pg_catalog, pg_temp")
         connection.execute("update opsrove_app.users set active=true where id='Sam'")
 
     http_env = env | {
