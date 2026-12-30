@@ -70,7 +70,7 @@ def run(target):
     print("Browser CI: source and build verification", flush=True)
     here = Path(__file__).resolve().parent
     expected_sources = {
-        "backend/app/modules/knowledge/service.py": "de233c193cabee17c423496e85775e4a317d8020d6da77b23e03564fa4d3994b",
+        "backend/app/modules/knowledge/service.py": "0e24b9df8f07997b7a8bc8c4eca5ab10e60ed63ce5e761c7999268549f71dbe4",
         "frontend/src/features/knowledge/SuggestedQuestions.tsx": "c7c486205d780bddea043cca475423b358beba9e9c4a5292e143d9e66cf43dbd",
         "frontend/src/features/knowledge/selectionPolicy.ts": "b9d6218a72490b7042be68c84bbaef7239989558dab35324b8b6c1747917dd32",
     }

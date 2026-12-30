@@ -130,6 +130,17 @@ def question_field(question):
 SUGGESTION_PASSAGE_LIMIT = 4096
 SUGGESTION_CANDIDATE_LIMIT = 32
 SUGGESTION_LIMIT = 6
+NARRATIVE_DURATION = re.compile(
+    r"The ((?i:[a-z][a-z0-9 -]{0,40} inspection interval"
+    r"|[a-z][a-z0-9 -]{0,43} retention period))"
+    r" is (1 (?:day|hour|minute)|(?:[2-9]|[1-9][0-9]+) (?:days|hours|minutes))\.",
+    re.ASCII,
+)
+DURATION_QUALIFIER = re.compile(
+    r"\b(?:no|not|never|if|unless|except|exceptions?|conditional|temporary|previous"
+    r"|superseded|deprecated|old|expired|draft|obsolete|example|proposed|archived)\b",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 def evidence_parts(quote):
@@ -143,6 +154,10 @@ def evidence_parts(quote):
     )
     if sentence:
         return sentence[1].lower(), sentence[2]
+
+    duration = NARRATIVE_DURATION.fullmatch(quote)
+    if duration and not DURATION_QUALIFIER.search(duration[1]):
+        return duration[1].lower(), duration[2]
 
     # Allow one list marker with ordinary spacing before a complete bold label.
     # Only the parsing copy changes. Citations use the original quote.
@@ -177,6 +192,8 @@ def supported_passage(field, rows):
         re.IGNORECASE,
     ):
         return None
+    if ":" not in row["quote"] and DURATION_QUALIFIER.search(row["section"]):
+        return None
     if not re.fullmatch(
         r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?: IST)?\.?"
         r"|(?:0?[1-9]|1[0-2]):[0-5][0-9] (?i:am|pm)\.?"
@@ -209,9 +226,9 @@ def suggestions(a, doc_id=None):
     for row in rows:
         if doc_id is not None and row["doc"] != doc_id:
             continue
-        if ":" not in row["quote"]:
+        field, value = evidence_parts(row["quote"])
+        if ":" not in row["quote"] and not value:
             continue
-        field, _ = evidence_parts(row["quote"])
         question = f"What is the {field}?"
         if field in seen or question_field(question) != field:
             continue

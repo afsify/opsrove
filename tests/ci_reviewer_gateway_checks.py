@@ -84,6 +84,60 @@ def certificates(directory, tool_env):
     return ca, leaf, key
 
 
+def check_narrative_duration(send, post, authorized):
+    """Exercise Stage 29 through the verified loopback gateway as fictional Mira."""
+    name = "Fictional Calibration.md"
+    quote = "The gauge calibration inspection interval is 7 days."
+    question = "What is the gauge calibration inspection interval?"
+
+    def upload(filename, line):
+        status, _, body = send(
+            "POST", f"/api/Cedar/upload?name={filename.replace(' ', '%20')}",
+            authorized | {"Content-Type": "application/octet-stream"},
+            f"# Current\n{line}\n".encode(),
+        )
+        assert status == 200, "Duration fixture upload failed"
+        return json.loads(body)["id"]
+
+    def invoke(org, op, payload):
+        return post(f"/api/{org}/{op}", payload, authorized)
+
+    doc = upload(name, quote)
+    status, _, body = invoke("Cedar", "suggestions", {"id": doc})
+    assert status == 200 and json.loads(body) == [question], "Duration suggestion missing"
+    status, _, body = invoke("Cedar", "ask", {"question": question})
+    assert status == 200, "Duration ask failed"
+    answer = json.loads(body)
+    citation = answer["citation"]
+    assert answer["answer"] == f"{quote} [{citation}]", "Duration answer changed the quote"
+    status, _, body = invoke("Cedar", "citation", {"id": citation, "include_context": True})
+    assert status == 200, "Duration citation lookup failed"
+    evidence = json.loads(body)
+    assert (evidence["name"], evidence["quote"], evidence["first_line"], evidence["last_line"]) == (
+        name, quote, 2, 2,
+    ), "Duration evidence did not match the original line"
+    assert {"line": 2, "text": quote} in evidence["context"], "Duration citation context mismatch"
+
+    for op, payload in (
+        ("suggestions", {"id": doc}), ("ask", {"question": question}), ("citation", {"id": citation}),
+    ):
+        assert invoke("Delta", op, payload)[0] == 403, "Foreign duration operation was accepted"
+
+    for filename, other in (
+        ("Fictional Calibration Copy.md", quote),
+        ("Fictional Calibration Conflict.md", quote.replace("7 days", "8 days")),
+    ):
+        competitor = upload(filename, other)
+        status, _, body = invoke("Cedar", "suggestions", {"id": doc})
+        assert status == 200 and json.loads(body) == [], "Nonunique duration was suggested"
+        status, _, body = invoke("Cedar", "ask", {"question": question})
+        assert status == 200 and json.loads(body) == {
+            "answer": None, "reason": "No single explicit fact supports this question.",
+        }, "Nonunique duration was answered"
+        assert invoke("Cedar", "remove", {"id": competitor})[0] == 200, "Duration fixture cleanup failed"
+    print("Stage 29 CI: duration suggestion, citation, tenant denial and abstention passed", flush=True)
+
+
 def check_direct_tls(env, synthetic_password):
     from backend.app import main
 
@@ -189,6 +243,13 @@ def check_direct_tls(env, synthetic_password):
                     runtime.execute("select set_config('opsrove.tenant_id', %s, true)", (org,))
                     assert runtime.execute(query, (FILE,)).fetchone() == {"n": count}
             print("Reviewer CI: direct TLS acceptance passed", flush=True)
+            if os.getenv("OPS_CI_STAGE29_DURATION") == "1":
+                assert os.getenv("GITHUB_ACTIONS") == "true"
+
+                def send(method, path, headers, body):
+                    return request(port, trust, method, path, headers, body)
+
+                check_narrative_duration(send, post, authorized)
         finally:
             if process.poll() is None:
                 process.terminate()
