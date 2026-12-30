@@ -138,6 +138,68 @@ def check_narrative_duration(send, post, authorized):
     print("Stage 29 CI: duration suggestion, citation, tenant denial and abstention passed", flush=True)
 
 
+def check_narrative_count(send, post, authorized):
+    """Check count evidence via the existing authenticated synthetic gateway."""
+    name = "Fictional Dispatch Tray.md"
+    quote = "The courier tray capacity is 12 boxes."
+    question = "What is the courier tray capacity?"
+
+    def upload(filename, line):
+        status, _, body = send(
+            "POST", f"/api/Cedar/upload?name={filename.replace(' ', '%20')}",
+            authorized | {"Content-Type": "application/octet-stream"},
+            f"# Current\n{line}\n".encode(),
+        )
+        assert status == 200, "Count fixture upload failed"
+        return json.loads(body)["id"]
+
+    def invoke(org, op, payload):
+        return post(f"/api/{org}/{op}", payload, authorized)
+
+    def abstain(document):
+        status, _, body = invoke("Cedar", "suggestions", {"id": document})
+        assert status == 200 and json.loads(body) == [], "Unsupported count was suggested"
+        status, _, body = invoke("Cedar", "ask", {"question": question})
+        assert status == 200 and json.loads(body) == {
+            "answer": None, "reason": "No single explicit fact supports this question.",
+        }, "Unsupported count was answered"
+
+    doc = upload(name, quote)
+    status, _, body = invoke("Cedar", "suggestions", {"id": doc})
+    assert status == 200 and json.loads(body) == [question], "Count suggestion missing"
+    status, _, body = invoke("Cedar", "ask", {"question": question})
+    assert status == 200, "Count ask failed"
+    answer = json.loads(body)
+    citation = answer["citation"]
+    assert answer["answer"] == f"{quote} [{citation}]", "Count answer changed the quote"
+    status, _, body = invoke("Cedar", "citation", {"id": citation, "include_context": True})
+    assert status == 200, "Count citation lookup failed"
+    evidence = json.loads(body)
+    assert (evidence["name"], evidence["quote"], evidence["first_line"], evidence["last_line"]) == (
+        name, quote, 2, 2,
+    ), "Count evidence did not match the original line"
+    assert {"line": 2, "text": quote} in evidence["context"], "Count citation context mismatch"
+
+    for op, payload in (
+        ("suggestions", {"id": doc}), ("ask", {"question": question}), ("citation", {"id": citation}),
+    ):
+        assert invoke("Delta", op, payload)[0] == 403, "Foreign count operation was accepted"
+
+    for filename, other in (
+        ("Fictional Dispatch Tray Copy.md", quote),
+        ("Fictional Dispatch Tray Conflict.md", quote.replace("12 boxes", "13 boxes")),
+    ):
+        competitor = upload(filename, other)
+        abstain(doc)
+        assert invoke("Cedar", "remove", {"id": competitor})[0] == 200, "Count fixture cleanup failed"
+
+    assert invoke("Cedar", "remove", {"id": doc})[0] == 200, "Original count fixture cleanup failed"
+    qualified = upload("Fictional Dispatch Tray Exception.md", quote[:-1] + " if approved.")
+    abstain(qualified)
+    assert invoke("Cedar", "remove", {"id": qualified})[0] == 200, "Qualified count fixture cleanup failed"
+    print("Stage 30 CI: count suggestion, citation, tenant denial and abstention passed", flush=True)
+
+
 def check_direct_tls(env, synthetic_password):
     from backend.app import main
 
@@ -250,6 +312,8 @@ def check_direct_tls(env, synthetic_password):
                     return request(port, trust, method, path, headers, body)
 
                 check_narrative_duration(send, post, authorized)
+                if os.getenv("OPS_CI_STAGE30_COUNT") == "1":
+                    check_narrative_count(send, post, authorized)
         finally:
             if process.poll() is None:
                 process.terminate()

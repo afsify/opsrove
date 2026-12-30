@@ -1,0 +1,82 @@
+name: Stage 30 count plus Stage 29 narrative duration plus Stage 28 provisioner and Stage 27 reviewer and Stage 26 synthetic Stage 25 browser qualification
+
+on:
+  push:
+    branches:
+      - ci/opsrove-stage30-count
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-browser:
+    if: github.ref == 'refs/heads/ci/opsrove-stage30-count'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: '3.15.2'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Build locked frontend and install locked Chromium
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run build
+          ./node_modules/.bin/playwright-core install --with-deps chromium
+      - name: Install PostgreSQL build prerequisites
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential bison flex libreadline-dev zlib1g-dev libicu-dev libssl-dev pkg-config
+          command -v openssl >/dev/null
+      - name: Build verified PostgreSQL and run isolated regressions
+        run: |
+          set -euo pipefail
+          umask 077
+          export LC_ALL=C
+          pkg-config --exists openssl
+          test "$(id -u)" -ne 0
+          temp_root="$(realpath -- "$RUNNER_TEMP")"
+          workspace="$(realpath -- "$GITHUB_WORKSPACE")"
+          test "$temp_root" != /
+          [[ "$temp_root/" != "$workspace/"* && "$workspace/" != "$temp_root/"* ]]
+          scratch="$(mktemp -d "$temp_root/opsrove-pg18.XXXXXXXX")"
+          trap 'if [[ "$scratch" == "$temp_root"/opsrove-pg18.* && -d "$scratch" && ! -L "$scratch" ]]; then rm -rf -- "$scratch"; fi' EXIT
+          python -m venv "$scratch/venv"
+          py="$scratch/venv/bin/python"
+          "$py" -c 'import sys; assert sys.version_info[:3] == (3, 15, 2)'
+          "$py" -m pip --isolated install --disable-pip-version-check \
+            --index-url https://pypi.org/simple --only-binary=:all: --no-deps -r requirements.lock
+          "$py" -m pip check
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_narrative_time.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_narrative_duration.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_narrative_count.py -v
+          "$py" -c 'import psycopg, fastapi'
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' \
+            https://ftp.postgresql.org/pub/source/v18.3/postgresql-18.3.tar.bz2 \
+            --output "$scratch/postgresql-18.3.tar.bz2"
+          (
+            cd "$scratch"
+            printf '%s  %s\n' d95663fbbf3a80f81a9d98d895266bdcb74ba274bcc04ef6d76630a72dee016f postgresql-18.3.tar.bz2 | sha256sum --check --strict
+            tar -xjf postgresql-18.3.tar.bz2
+            cd postgresql-18.3
+            ./configure --prefix="$scratch/install" --with-ssl=openssl
+            make -j2
+            make install
+          )
+          bin="$scratch/install/bin"
+          test "$("$bin/postgres" --version)" = 'postgres (PostgreSQL) 18.3'
+          "$bin/pg_config" --configure | grep -F -- '--with-ssl=openssl' >/dev/null
+          PYTHONPATH="$workspace" "$py" -B tests/ci_stage25_browser.py "$bin"

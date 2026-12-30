@@ -141,6 +141,18 @@ DURATION_QUALIFIER = re.compile(
     r"|superseded|deprecated|old|expired|draft|obsolete|example|proposed|archived)\b",
     re.IGNORECASE | re.ASCII,
 )
+NARRATIVE_COUNT = re.compile(
+    r"The ((?i:(?=[a-z0-9 -]{1,61} is )[a-z][a-z0-9]*(?:[ -][a-z0-9]+)* (?:limit|capacity)))"
+    r" is (1 (?:badge|item|package|box|visitor)"
+    r"|(?:[2-9]|[1-9][0-9]+) (?:badges|items|packages|boxes|visitors))\.",
+    re.ASCII,
+)
+COUNT_EXCLUSION = re.compile(
+    r"\b(?:and|or|approx(?:imate(?:ly)?)?|estimated?|backup|alternate|variable"
+    r"|safety|safe|emergency|fire|evacuation|medical|clinical|patient|dos(?:e|age)"
+    r"|medication|drug|toxic|hazard(?:ous)?|exposure)\b",
+    re.IGNORECASE | re.ASCII,
+)
 
 
 def evidence_parts(quote):
@@ -158,6 +170,10 @@ def evidence_parts(quote):
     duration = NARRATIVE_DURATION.fullmatch(quote)
     if duration and not DURATION_QUALIFIER.search(duration[1]):
         return duration[1].lower(), duration[2]
+
+    count = NARRATIVE_COUNT.fullmatch(quote)
+    if count and not (DURATION_QUALIFIER.search(count[1]) or COUNT_EXCLUSION.search(count[1])):
+        return count[1].lower(), count[2]
 
     # Allow one list marker with ordinary spacing before a complete bold label.
     # Only the parsing copy changes. Citations use the original quote.
@@ -194,6 +210,10 @@ def supported_passage(field, rows):
         return None
     if ":" not in row["quote"] and DURATION_QUALIFIER.search(row["section"]):
         return None
+    # Counts are admitted only through the complete sentence grammar.
+    # The structured value allowlist below remains specific to clocks and durations.
+    if NARRATIVE_COUNT.fullmatch(row["quote"]):
+        return None if COUNT_EXCLUSION.search(row["section"]) else row
     if not re.fullmatch(
         r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?: IST)?\.?"
         r"|(?:0?[1-9]|1[0-2]):[0-5][0-9] (?i:am|pm)\.?"
