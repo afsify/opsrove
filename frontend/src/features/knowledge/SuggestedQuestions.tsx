@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { revalidateSelection, refreshUnlessSelecting } from "./selectionPolicy";
 import type { Tools } from "../platform/Workspace";
 
 type Result =
@@ -61,13 +62,14 @@ export function SuggestedQuestions({
     setAttempt((value) => value + 1);
   }
   useEffect(() => {
-    window.addEventListener("focus", refresh);
+    const background = () => refreshUnlessSelecting(pendingSelection, refresh);
+    window.addEventListener("focus", background);
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") refresh();
+      if (document.visibilityState === "visible") background();
     }, 30_000);
     return () => {
       window.clearInterval(timer);
-      window.removeEventListener("focus", refresh);
+      window.removeEventListener("focus", background);
     };
   }, []);
   useLayoutEffect(() => () => pendingSelection.current?.abort(), [load]);
@@ -89,20 +91,13 @@ export function SuggestedQuestions({
       choose(question);
       return;
     }
-    if (pendingSelection.current) return;
-    const request = new AbortController();
-    pendingSelection.current = request;
-    setResult({ phase: "loading" });
-    try {
-      const current = await load(request.signal);
-      if (request.signal.aborted) return;
-      setResult({ phase: "ready", questions: current });
-      if (current.includes(question)) choose(question);
-    } catch (error) {
-      if (!request.signal.aborted) showError(error as { status?: number });
-    } finally {
-      if (pendingSelection.current === request) pendingSelection.current = null;
-    }
+    await revalidateSelection(pendingSelection, question, {
+      load,
+      loading: () => setResult({ phase: "loading" }),
+      ready: (questions) => setResult({ phase: "ready", questions }),
+      choose,
+      error: showError,
+    });
   }
 
   return (

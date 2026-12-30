@@ -1,3 +1,5 @@
+import os
+
 from fastapi import Body, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -16,6 +18,21 @@ from .modules.knowledge.service import (
 )
 from .platform.access import Access, Input, control
 
+mode = os.getenv("OPS_MODE", "local")
+if mode == "local":
+    allowed_hosts = ["127.0.0.1"]
+    app_origin = auth.ORIGIN
+    secure_cookie = not auth.LOCAL
+elif mode == "hosted":
+    from .core.preview import hosted_runtime
+
+    ingress, connect = hosted_runtime(os.environ)
+    allowed_hosts = ingress.allowed_hosts
+    app_origin = ingress.origin
+    secure_cookie = ingress.secure_cookie
+else:
+    raise ValueError("OPS_MODE must be local or hosted")
+
 app = FastAPI()
 
 
@@ -24,16 +41,16 @@ async def invalid(request, exc):
     return JSONResponse({"detail": "Invalid request fields"}, 422)
 
 
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
 
 
 @app.middleware("http")
 async def local(req: Request, call_next):
     origin = req.headers.get("origin")
     if (
-        str(req.base_url).rstrip("/") != auth.ORIGIN
-        or (origin and origin != auth.ORIGIN)
-        or (req.method == "POST" and origin != auth.ORIGIN)
+        str(req.base_url).rstrip("/") != app_origin
+        or (origin and origin != app_origin)
+        or (req.method == "POST" and origin != app_origin)
     ):
         return JSONResponse({"detail": "Invalid origin"}, 403)
     if req.method == "POST":
@@ -65,7 +82,7 @@ def login(b: auth.Credentials, response: Response):
         auth.COOKIE,
         token,
         httponly=True,
-        secure=not auth.LOCAL,
+        secure=secure_cookie,
         samesite="strict",
         path="/api",
         max_age=auth.TTL,
@@ -91,7 +108,7 @@ def logout(request: Request, response: Response):
     response.delete_cookie(
         auth.COOKIE,
         path="/api",
-        secure=not auth.LOCAL,
+        secure=secure_cookie,
         httponly=True,
         samesite="strict",
     )
