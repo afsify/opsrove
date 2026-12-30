@@ -7,7 +7,7 @@ import {
 } from "react";
 import { EvidencePanel } from "./EvidencePanel";
 import { SuggestedQuestions } from "./SuggestedQuestions";
-import type { Tools } from "../platform/Workspace";
+import type { EvidenceActionDraft, Tools } from "../platform/Workspace";
 type Answer = {
   answer: string | null;
   citation?: number;
@@ -16,7 +16,7 @@ type Answer = {
 type Search =
   | { phase: "idle" | "loading" | "denied" }
   | { phase: "error"; retryable: boolean }
-  | { phase: "result"; answer: Answer };
+  | { phase: "result"; answer: Answer; question: string | null };
 
 type DocumentTarget = "library" | "upload";
 
@@ -40,6 +40,10 @@ export function Knowledge({
   openDocuments,
   chooseDocumentQuestion,
   focusQuestion,
+  createActionDraft,
+  actionDraft,
+  verifyActionDraft,
+  discardActionDraft,
 }: Tools & {
   tab: string;
   levels: Record<string, number>;
@@ -53,6 +57,10 @@ export function Knowledge({
   openDocuments: (target: DocumentTarget) => void;
   chooseDocumentQuestion: (question: string) => void;
   focusQuestion: boolean;
+  createActionDraft?: (id: number, signal: AbortSignal) => Promise<void>;
+  actionDraft: EvidenceActionDraft | null;
+  verifyActionDraft: (draft: EvidenceActionDraft, signal: AbortSignal) => Promise<void>;
+  discardActionDraft: () => void;
 }) {
   const [rows, R] = useState<any[]>([]),
     [people, P] = useState<any[]>([]),
@@ -60,6 +68,8 @@ export function Knowledge({
     [edit, X] = useState<any>({});
   const [examplesRevision, setExamplesRevision] = useState(0);
   const [citationId, setCitationId] = useState<number | null>(null);
+  const [answerEvidence, setAnswerEvidence] = useState(false);
+  const draftLifetime = useRef<AbortController | null>(null);
   const citationTrigger = useRef<HTMLElement | null>(null);
   const questionInput = useRef<HTMLInputElement>(null);
   const uploadInput = useRef<HTMLInputElement>(null);
@@ -116,6 +126,30 @@ export function Knowledge({
     [],
   );
   useLayoutEffect(() => {
+    if (!actionDraft) return;
+    const controller = new AbortController();
+    draftLifetime.current = controller;
+    function recheck() {
+      if (!actionDraft || controller.signal.aborted) return;
+      void verifyActionDraft(actionDraft, controller.signal).catch(() => {
+        if (!controller.signal.aborted) {
+          controller.abort();
+          discardActionDraft();
+        }
+      });
+    }
+    window.addEventListener("focus", recheck);
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") recheck();
+    }, 30_000);
+    return () => {
+      controller.abort();
+      draftLifetime.current = null;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", recheck);
+    };
+  }, [actionDraft, verifyActionDraft, discardActionDraft]);
+  useLayoutEffect(() => {
     if (tab === "qa" && focusQuestion) questionInput.current?.focus();
   }, [tab, focusQuestion]);
   useEffect(() => {
@@ -157,7 +191,7 @@ export function Knowledge({
         if (result.answer === null && checkpoint)
           rememberAbstention(question, checkpoint);
         setSuggestionsDenied(false);
-        setSearch({ phase: "result", answer: result });
+        setSearch({ phase: "result", answer: result, question });
       }
     } catch (error) {
       if (!request.signal.aborted) {
@@ -184,6 +218,8 @@ export function Knowledge({
     }
     if (answer?.answer === null || search.phase === "loading")
       setSearch({ phase: "idle" });
+    else if (search.phase === "result")
+      setSearch({ ...search, question: null });
     setQuestion(next);
   }
 
@@ -232,8 +268,9 @@ export function Knowledge({
         await load();
       }
     });
-  function openEvidence(id: number, trigger: HTMLElement | null) {
+  function openEvidence(id: number, trigger: HTMLElement | null, fromAnswer = false) {
     citationTrigger.current = trigger;
+    setAnswerEvidence(fromAnswer);
     setCitationId(id);
   }
   function closeEvidence() {
@@ -246,7 +283,7 @@ export function Knowledge({
       className="inline-citation"
       type="button"
       aria-label={`Open source [${id}]`}
-      onClick={(event) => openEvidence(id, event.currentTarget)}
+      onClick={(event) => openEvidence(id, event.currentTarget, tab === "qa")}
     >
       [{id}]
     </button>
@@ -257,6 +294,10 @@ export function Knowledge({
       api={api}
       id={citationId}
       close={closeEvidence}
+      createActionDraft={
+        tab === "qa" && answerEvidence && search.phase === "result" &&
+        search.question === question ? createActionDraft : undefined
+      }
     />
   );
   const citations: number[] = answer?.answer
@@ -538,7 +579,12 @@ The visitor badge limit is 12 badges.`}</code>
             {r.status} / {r.assignee || "Unassigned"}
             <div className="row">
               {r.citation && cite(r.citation)}
-              {level >= 2 && <button onClick={() => X(r)}>Edit</button>}
+              {level >= 2 && (
+                <button onClick={() => {
+                  discardActionDraft();
+                  X(r);
+                }}>Edit</button>
+              )}
               {level === 3 && (
                 <button onClick={() => remove(r.id)}>Delete</button>
               )}
@@ -549,22 +595,44 @@ The visitor badge limit is 12 badges.`}</code>
       </article>
       {level >= 2 && (
         <article>
-          <h2>{edit.id ? "Edit" : "New"} action</h2>
+          <h2>{actionDraft ? "Action draft" : edit.id ? "Edit action" : "New action"}</h2>
+          {actionDraft && <p>From verified source [{actionDraft.citation}]. Fill in the work and save when ready.</p>}
           <form
-            key={edit.id || 0}
+            key={actionDraft ? `evidence:${actionDraft.citation}` : edit.id || 0}
             onSubmit={(e) => {
               e.preventDefault();
               const f = e.currentTarget,
                 d = Object.fromEntries(new FormData(f));
               run(async () => {
-                await api("save", {
-                  ...d,
-                  id: edit.id || 0,
-                  citation: Number(d.citation) || null,
-                  assignee: d.assignee || null,
-                });
+                const signal = actionDraft ? draftLifetime.current?.signal : undefined;
+                if (actionDraft) {
+                  if (!signal || signal.aborted) return;
+                  try {
+                    await verifyActionDraft(actionDraft, signal);
+                    signal.throwIfAborted();
+                  } catch {
+                    if (signal.aborted) return;
+                    discardActionDraft();
+                    throw new Error("Action draft could not be verified. Open the source again.");
+                  }
+                }
+                try {
+                  await api("save", {
+                    ...d,
+                    id: edit.id || 0,
+                    citation: actionDraft?.citation ?? (Number(d.citation) || null),
+                    assignee: d.assignee || null,
+                  }, undefined, signal);
+                } catch (error) {
+                  if (signal?.aborted) return;
+                  const status = (error as { status?: number }).status;
+                  if (actionDraft && (status === 401 || status === 403 || status === 404))
+                    discardActionDraft();
+                  throw error;
+                }
                 f.reset();
                 X({});
+                if (actionDraft) discardActionDraft();
                 await load();
               });
             }}
@@ -597,13 +665,18 @@ The visitor badge limit is 12 badges.`}</code>
               min="1"
               name="citation"
               placeholder="Citation number (optional)"
-              defaultValue={edit.citation}
+              aria-label={actionDraft ? "Source citation" : undefined}
+              readOnly={!!actionDraft}
+              defaultValue={actionDraft?.citation ?? edit.citation}
             />
             <button>Save action</button>
             {edit.id && (
               <button type="button" onClick={() => X({})}>
                 Cancel
               </button>
+            )}
+            {actionDraft && (
+              <button type="button" onClick={discardActionDraft}>Discard draft</button>
             )}
           </form>
         </article>

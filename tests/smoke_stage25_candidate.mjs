@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { assertDeletedSelectionClears, assertLibraryDiscovery } from "./stage31_library_acceptance.mjs";
+import {
+  assertActionDraftDeletedSource,
+  assertActionDraftFreshGrant,
+  assertActionDraftWorkspaceReset,
+  assertAuthorizedActionDraft,
+} from "./stage32_action_draft_acceptance.mjs";
 
 const { chromium } = createRequire(
   new URL("../frontend/package.json", import.meta.url),
@@ -106,7 +112,7 @@ async function holdCedarExamples(page) {
 
 const filename = "Inspection Probe.md";
 const quote = "1. **Room inspection deadline**: 17:00";
-try {
+async function runPriorSmoke() {
   const owner = await asOwner();
   await owner("upload?name=Inspection%20Probe.md", {}, Buffer.from("# Current\n" + quote));
   const w = workflow(await signIn("Mira", 1240));
@@ -178,6 +184,81 @@ try {
   assert.equal(removal.asks(), 0);
   await removal.page.close();
   pass("authorized upload and deletion clear selection; updated guidance is visible");
+}
+
+async function withDraftPage(name, check) {
+  const page = await signIn(name, 1240);
+  try {
+    await check(page);
+  } finally {
+    await page.close();
+  }
+}
+
+async function assertDraftRecheckedBeforeSave(page, setActionsGrant) {
+  const fixture = workflow(page);
+  await fixture.button("Q&A").click();
+  await fixture.input.fill(question);
+  await fixture.button("Find evidence").click();
+  await page.getByRole("button", { name: /Open source \[\d+\]/ }).click();
+  await fixture.button("Create action draft").click();
+  const draft = page.getByRole("heading", { name: "Action draft", exact: true });
+  await draft.waitFor();
+  await page.getByPlaceholder("Title", { exact: true }).fill("Fictional blocked follow-up");
+  await page.getByPlaceholder("Describe the work").fill("This draft must not be saved.");
+  let saves = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/Cedar/save") saves++;
+  });
+  await setActionsGrant(1);
+  try {
+    const recheck = page.waitForResponse((response) =>
+      new URL(response.url()).pathname === "/api/Cedar/state",
+    );
+    await fixture.button("Save action").click();
+    const state = await recheck;
+    assert.equal(state.status(), 200);
+    assert.equal((await state.json()).levels.actions, 1);
+    await page.getByRole("alert").filter({ hasText: "Action draft could not be verified." }).waitFor();
+    await draft.waitFor({ state: "hidden" });
+    assert.equal(saves, 0);
+  } finally {
+    await setActionsGrant(2);
+  }
+}
+
+async function runActionDraftSmoke() {
+  const owner = await asOwner();
+  const rows = await owner("staff");
+  for (const area of ["module", "docs", "qa", "actions"]) {
+    const grant = rows.find((row) => row.person === "Tara" && row.area === area);
+    assert.ok(grant && grant.role === "member" && grant.active && grant.level === 2);
+  }
+  const setActionsGrant = (level) => owner("grant", { target: "Tara", area: "actions", level });
+
+  await withDraftPage("Mira", assertAuthorizedActionDraft);
+  pass("ready evidence drafts retain the citation, discard cleanly, and save only on request");
+
+  await withDraftPage("Tara", assertActionDraftWorkspaceReset);
+  pass("switching to Delta discards the Cedar evidence draft");
+
+  await withDraftPage("Tara", (page) =>
+    assertActionDraftFreshGrant(page, () => setActionsGrant(1), () => setActionsGrant(2)),
+  );
+  await withDraftPage("Tara", (page) => assertDraftRecheckedBeforeSave(page, setActionsGrant));
+  pass("revoked action access blocks handoff and is rechecked before Save");
+
+  const source = (await owner("documents")).find((doc) => doc.name === filename);
+  assert.ok(source && Number.isSafeInteger(source.id));
+  await withDraftPage("Mira", (page) =>
+    assertActionDraftDeletedSource(page, () => owner("remove", { id: source.id })),
+  );
+  pass("deleted citation cannot seed an action draft");
+}
+
+try {
+  if (process.argv[2] === "--stage32-action-draft") await runActionDraftSmoke();
+  else await runPriorSmoke();
 } finally {
   await browser.close();
 }

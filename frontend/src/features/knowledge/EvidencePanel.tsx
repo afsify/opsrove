@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { Tools } from "../platform/Workspace";
 
 type Evidence = {
@@ -19,15 +19,57 @@ export function EvidencePanel({
   api,
   id,
   close,
-}: Pick<Tools, "api"> & { id: number; close: () => void }) {
+  createActionDraft,
+}: Pick<Tools, "api"> & {
+  id: number;
+  close: () => void;
+  createActionDraft?: (id: number, signal: AbortSignal) => Promise<void>;
+}) {
   const heading = useId();
   const closeButton = useRef<HTMLButtonElement>(null);
   const [result, setResult] = useState<Result>({ phase: "loading" });
   const [attempt, setAttempt] = useState(0);
+  const draftRequest = useRef<AbortController | null>(null);
+  const [draftPending, setDraftPending] = useState(false);
+  const [draftFailed, setDraftFailed] = useState(false);
   const refresh = () => {
+    draftRequest.current?.abort();
+    draftRequest.current = null;
+    setDraftPending(false);
+    setDraftFailed(false);
     setResult({ phase: "loading" });
     setAttempt((current) => current + 1);
   };
+  useLayoutEffect(() => () => draftRequest.current?.abort(), [id, api]);
+  useLayoutEffect(() => {
+    if (!createActionDraft && draftRequest.current) {
+      draftRequest.current.abort();
+      draftRequest.current = null;
+      setDraftPending(false);
+    }
+  }, [createActionDraft]);
+
+  async function handoff() {
+    if (!createActionDraft || result.phase !== "ready" || draftRequest.current || draftFailed) return;
+    const request = new AbortController();
+    draftRequest.current = request;
+    setDraftPending(true);
+    try {
+      await createActionDraft(id, request.signal);
+    } catch {
+      if (!request.signal.aborted) setDraftFailed(true);
+    } finally {
+      if (draftRequest.current === request) {
+        draftRequest.current = null;
+        if (!request.signal.aborted) setDraftPending(false);
+      }
+    }
+  }
+
+  function closePanel() {
+    draftRequest.current?.abort();
+    close();
+  }
 
   useEffect(() => {
     closeButton.current?.focus();
@@ -74,13 +116,13 @@ export function EvidencePanel({
       onKeyDown={(event) => {
         if (event.key === "Escape") {
           event.preventDefault();
-          close();
+          closePanel();
         }
       }}
     >
       <header>
         <h3 id={heading}>Source evidence [{id}]</h3>
-        <button ref={closeButton} type="button" onClick={close}>
+        <button ref={closeButton} type="button" onClick={closePanel}>
           Close evidence
         </button>
       </header>
@@ -89,6 +131,7 @@ export function EvidencePanel({
         {result.phase === "unavailable" &&
           "Source unavailable. It may have been removed or your access may have changed."}
         {result.phase === "error" && "Could not load source evidence."}
+        {draftFailed && "Could not verify access or source for an action draft."}
       </div>
       {result.phase === "error" && (
         <button type="button" onClick={refresh}>
@@ -122,6 +165,11 @@ export function EvidencePanel({
               );
             })}
           </ol>
+          {createActionDraft && !draftFailed && (
+            <button type="button" disabled={draftPending} onClick={() => void handoff()}>
+              {draftPending ? "Checking evidence…" : "Create action draft"}
+            </button>
+          )}
         </>
       )}
     </section>

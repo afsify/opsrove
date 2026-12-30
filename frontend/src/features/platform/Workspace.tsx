@@ -21,6 +21,15 @@ type WorkspaceAccess = {
   subscribed: boolean;
   levels: Record<string, number>;
 };
+export type EvidenceActionDraft = { citation: number; access: string };
+
+function actionDraftAccess(state: WorkspaceAccess | undefined) {
+  if (!state?.live || !state.subscribed) return;
+  const { module, docs, qa, actions } = state.levels;
+  if (![module, docs, qa, actions].every(Number.isInteger) ||
+      Math.min(module, docs, qa) < 1 || Math.min(module, actions) < 2) return;
+  return JSON.stringify([state.role, module, docs, qa, actions]);
+}
 
 function recoveryAccess(state: WorkspaceAccess) {
   const { role, live, subscribed, levels } = state;
@@ -57,7 +66,35 @@ export function Workspace({ api, run, user }: Tools & { user: any }) {
   const [documentTarget, setDocumentTarget] = useState<
     "library" | "upload" | null
   >(null);
+  const [actionDraft, setActionDraft] = useState<EvidenceActionDraft | null>(null);
+  const draftAccess = actionDraftAccess(state);
+  const discardActionDraft = useCallback(() => setActionDraft(null), []);
+  useLayoutEffect(() => {
+    if (actionDraft && actionDraft.access !== draftAccess) discardActionDraft();
+  }, [actionDraft, draftAccess, discardActionDraft]);
   useLayoutEffect(() => () => recheck.current?.abort(), []);
+
+  const verifyActionDraft = useCallback(async (
+    draft: EvidenceActionDraft, signal: AbortSignal,
+  ) => {
+    const current: WorkspaceAccess = await api("state", {}, undefined, signal);
+    if (actionDraftAccess(current) !== draft.access)
+      throw new Error("Action draft access changed.");
+    await api("citation", { id: draft.citation, include_context: true }, undefined, signal);
+    signal.throwIfAborted();
+  }, [api]);
+
+  async function createActionDraft(citation: number, signal: AbortSignal) {
+    if (!draftAccess || tab !== "qa") throw new Error("Action draft is unavailable.");
+    const draft = { citation, access: draftAccess };
+    await verifyActionDraft(draft, signal);
+    signal.throwIfAborted();
+    clearRecovery();
+    setDocumentTarget(null);
+    setFocusQuestion(false);
+    setActionDraft(draft);
+    T("actions");
+  }
 
   async function recoveryCheckpoint(
     signal: AbortSignal,
@@ -113,6 +150,7 @@ export function Workspace({ api, run, user }: Tools & { user: any }) {
 
   function selectTab(next: string) {
     if (next === tab || recheck.current) return;
+    discardActionDraft();
     setDocumentTarget(null);
     setFocusQuestion(false);
     setRestoredAbstention(false);
@@ -335,6 +373,10 @@ export function Workspace({ api, run, user }: Tools & { user: any }) {
                 openDocuments,
                 chooseDocumentQuestion,
                 focusQuestion,
+                createActionDraft: draftAccess ? createActionDraft : undefined,
+                actionDraft: actionDraft?.access === draftAccess ? actionDraft : null,
+                verifyActionDraft,
+                discardActionDraft,
               }}
             />
           )}
