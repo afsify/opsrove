@@ -133,6 +133,17 @@ SUGGESTION_LIMIT = 6
 
 
 def evidence_parts(quote):
+    # A complete deadline or start-time sentence, with its literal field label.
+    # Clock range and evidence uniqueness remain the resolver's responsibility.
+    sentence = re.fullmatch(
+        r"The ((?i:[a-z][a-z0-9 -]{0,51} deadline|[a-z][a-z0-9 -]{0,49} start time))"
+        r" is ([0-9]{2}:[0-9]{2})\.",
+        quote,
+        flags=re.ASCII,
+    )
+    if sentence:
+        return sentence[1].lower(), sentence[2]
+
     # Allow one list marker with ordinary spacing before a complete bold label.
     # Only the parsing copy changes. Citations use the original quote.
     list_prefix = r"(?: {0,3}(?:[-+*]|[0-9]{1,9}[.)]) {1,4})?"
