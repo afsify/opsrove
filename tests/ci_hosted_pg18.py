@@ -155,6 +155,8 @@ def qualify(bin_dir):
                 (original / "wrong-ca.key").unlink()
                 from ci_hosted_checks import check_hosted
                 check_hosted(admin, port, ca, wrong_ca, passwords[db.RUNTIME])
+            from ci_provisioner_pg18 import check_provisioning
+            check_provisioning(bootstrap, attest, port, ca, wrong_ca, passwords)
             return True
         finally:
             if target_dir.resolve() != target_dir or target_dir.parent != db.root:
