@@ -247,6 +247,8 @@ export function Workspace({ api, run, user }: Tools & { user: any }) {
   }
   const manager =
     state.levels.module === 3 && ["owner", "admin"].includes(state.role);
+  const canUse = (area: string, minimum: number) =>
+    Math.min(state.levels.module || 0, state.levels[area] || 0) >= minimum;
   return (
     <>
       <small>KNOWLEDGE / {state.role}</small>
@@ -276,6 +278,46 @@ export function Workspace({ api, run, user }: Tools & { user: any }) {
         </article>
       ) : (
         <>
+          <details>
+            <summary>Review walkthrough</summary>
+            <h2>Try Knowledge with fictional procedures</h2>
+            {canUse("docs", 1) && (
+              <>
+                <h3>Browse procedures</h3>
+                <p>Open a document to see its original text. {canUse("docs", 2) &&
+                  "You can upload a fictional UTF-8 text or Markdown procedure from the library."}</p>
+                {tab !== "documents" && (
+                  <button type="button" onClick={() => selectTab("documents")}>Browse library</button>
+                )}
+              </>
+            )}
+            {canUse("docs", 1) && canUse("qa", 1) && (
+              <>
+                <h3>Verify evidence</h3>
+                {canUse("qa", 2) ? (
+                  <p>Ask for one exact label in a procedure. Knowledge supports labelled clock times and durations, plus specific standalone sentences for times, durations and count limits. Open the citation to check the verbatim quotation and line number. Missing or conflicting evidence leaves the question unanswered.</p>
+                ) : (
+                  <p>Use an available citation number to inspect its verbatim quotation and source line.</p>
+                )}
+                {tab !== "qa" && (
+                  <button type="button" onClick={() => selectTab("qa")}>Open Q&amp;A</button>
+                )}
+              </>
+            )}
+            {canUse("actions", 1) && (
+              <>
+                <h3>Review actions</h3>
+                <p>Search and filter actions, then download the matching rows as CSV. {canUse("actions", 2) &&
+                  "Enter the work yourself and select Save action when ready."}</p>
+                {tab !== "actions" && (
+                  <button type="button" onClick={() => selectTab("actions")}>Open actions</button>
+                )}
+              </>
+            )}
+            {!canUse("docs", 1) && !canUse("actions", 1) && (
+              <p>Your current grants do not include a Knowledge review area.</p>
+            )}
+          </details>
           <nav>
             {["documents", "qa", "actions", ...(manager ? ["staff"] : [])].map(
               (k) => (

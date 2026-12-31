@@ -14,6 +14,7 @@ import {
   assertFilteredActionDownload,
   assertRevokedActionExport,
 } from "./stage34_action_export_acceptance.mjs";
+import { assertInactiveWalkthroughAbsent, assertReviewerWalkthrough } from "./stage35_walkthrough_acceptance.mjs";
 
 const { chromium } = createRequire(
   new URL("../frontend/package.json", import.meta.url),
@@ -377,10 +378,34 @@ async function runActionExportSmoke() {
   pass("revoked action-list access produces no download");
 }
 
+async function runWalkthroughSmoke() {
+  await withDraftPage("Tara", async (page) => {
+    const session = await page.request.get(base + "/api/session");
+    assert.equal(session.status(), 200);
+    const { csrf } = await session.json();
+    for (const [org, role, grant] of [["Cedar", "member", 2], ["Delta", "viewer", 1]]) {
+      const response = await page.request.post(base + `/api/${org}/state`, {
+        headers: { Origin: base, "X-CSRF-Token": csrf }, data: {},
+      });
+      assert.equal(response.status(), 200);
+      const state = await response.json();
+      assert.ok(state.live && state.subscribed && state.role === role);
+      for (const area of ["module", "docs", "qa", "actions"]) assert.equal(state.levels[area], grant);
+    }
+    await assertReviewerWalkthrough(page);
+  });
+  await withDraftPage("Tara", async (page) => {
+    await page.getByLabel("Workspace").selectOption("Walkthrough Inactive");
+    await assertInactiveWalkthroughAbsent(page);
+  });
+  pass("review walkthrough keyboard navigation, viewer restrictions, reset and inactive workspace");
+}
+
 try {
   if (process.argv[2] === "--stage32-action-draft") await runActionDraftSmoke();
   else if (process.argv[2] === "--stage33-action-list") await runActionListSmoke(Number(process.argv[3]));
   else if (process.argv[2] === "--stage34-action-export") await runActionExportSmoke();
+  else if (process.argv[2] === "--stage35-reviewer-walkthrough") await runWalkthroughSmoke();
   else await runPriorSmoke();
 } finally {
   await browser.close();

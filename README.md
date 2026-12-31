@@ -1,15 +1,17 @@
 # OpsRove
 
-OpsRove is a local portfolio project for teams that need to find and verify facts in operational procedures. It uses fictional Cedar and Delta workspaces to demonstrate evidence-backed answers and tenant-aware access. The current checkpoint is [Stage 25](docs/STAGE_25_HANDOFF.md).
+OpsRove is a portfolio project for finding and verifying facts in operational procedures. Its fictional Cedar and Delta workspaces demonstrate evidence-backed answers and tenant-aware access. Stage 34 is the browser-qualified checkpoint. The Stage 35 reviewer walkthrough is a proposed addition pending browser qualification.
 
 ## What it demonstrates
 
-- Upload UTF-8 Markdown or text procedures, preview numbered source lines, and ask about explicitly labelled times or durations.
+- Search the authorized document library by filename, upload UTF-8 Markdown or text procedures, and preview original text.
 - Get a verbatim quotation and a document-and-line citation when one passage supports the answer. Missing, ambiguous, or conflicting evidence produces an abstention.
-- Recognize plain fields such as `Room inspection deadline: 17:00` and Markdown fields such as `**Room inspection deadline:** 17:00`.
-- Link citations to manually managed actions. Organization membership, role and area grants, and PostgreSQL row-level security enforce the demonstrated access boundaries.
+- Recognize plain and supported Markdown labels, and bounded standalone sentences such as “The equipment inspection interval is 7 days.” and “The visitor badge limit is 12 badges.”
+- Start a manual action draft from freshly verified evidence, then fill in the work and save explicitly. Search and filter actions, change status through the edit form, or download the filtered authorized rows as CSV.
 
-FastAPI serves the React and TypeScript client on one origin. PostgreSQL stores tenant data, with separate roles for schema maintenance and the API runtime. Retrieval is deterministic and supports a limited set of question forms and labelled values. General narrative Q&A, arbitrary paraphrases, production identity and MFA, and hosted deployment are outside the demo scope.
+FastAPI serves the React and TypeScript client on one origin. PostgreSQL enforces tenant boundaries, with separate roles for schema maintenance and the API runtime. Retrieval is deterministic and limited to supported question forms and explicit fact patterns.
+
+GitHub Actions qualified the reviewer gateway and fictional database provisioner using disposable PostgreSQL, TLS and synthetic accounts. That qualification covers the CI environment. A managed-provider deployment, production identity and MFA remain outside the verified scope.
 
 ## Run locally on Windows
 
@@ -36,6 +38,8 @@ $env:OPS_LOCAL_HTTP = '1'
 Provisioning prompts for a private local password. On later runs, start the existing cluster, apply migrations, and start the API. Open the app at `http://127.0.0.1:8765`. Stop Uvicorn with Ctrl+C, then run `.\db.ps1 stop` if you started PostgreSQL.
 
 ### Try it
+
+In the Stage 35 candidate, open **Review walkthrough** inside an active Knowledge workspace to see the steps available under your grants.
 
 Sign in as Mira, enter Cedar, and explicitly opt in to activate Knowledge. Upload [Cedar.md](samples/Cedar.md) and ask “What is the dispatch deadline?” Open the citation to verify line 2. Ask “What is the delivery deadline?” to see abstention. For the Markdown case, upload a separate Markdown file containing the room inspection field above and ask “What is the room inspection deadline?”
 

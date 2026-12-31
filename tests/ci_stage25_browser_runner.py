@@ -97,7 +97,7 @@ def run(target):
     here = Path(__file__).resolve().parent
     expected_sources = {
         "frontend/src/features/knowledge/EvidencePanel.tsx": "f76b8ad8c935b46c37d44bdd562c2adb76d17c8b071a2872e083a20e3920c354",
-        "frontend/src/features/platform/Workspace.tsx": "e16419512144e1153e4c316e5e1224f0f04900127a83db55715a04e479002df2",
+        "frontend/src/features/platform/Workspace.tsx": "e28eef82265cad28825f56b410f9525e70d22219e8b9168bd1c77ab0f3404c46",
         "frontend/src/features/knowledge/Knowledge.tsx": "ba9a17a1d9980e9098c0bdafa4b717f7a93721fa1e434f78915627d3c89fb8f8",
         "frontend/src/features/knowledge/actionExport.ts": "94105d83298a17a4f3413c340a39b769db0fcfc0b6ee9a28f020846b5c9477c2",
         "frontend/src/main.tsx": "80cb398cddc4736f90fa6944806a2c5ff6515a9679130bab84929ccf74a0399b",
@@ -186,6 +186,29 @@ def run(target):
                 "actions": 2, "saves": 3, "save_audits": 3,
             }
             assert counters(admin) == list_evidence
+            # This isolated fixture workspace has membership but no subscription.
+            admin.execute("insert into orgs(id) values (%s)", ("Walkthrough Inactive",))
+            admin.execute(
+                "insert into staff(org,person,role) values (%s,%s,%s)",
+                ("Walkthrough Inactive", "Tara", "viewer"),
+            )
+            write_audit = """
+                select count(*) n from audit
+                where operation not in ('state', 'documents', 'actions', 'people', 'suggestions')
+            """
+            before_walkthrough_writes = admin.execute(write_audit).fetchone()
+            admin.commit()
+            print("Browser CI: permission-aware reviewer walkthrough", flush=True)
+            subprocess.run(
+                ["node", str(here / "smoke_stage25_candidate.mjs"), "--stage35-reviewer-walkthrough"],
+                cwd=db.root, input=password.encode(), check=True, timeout=100,
+            )
+            assert counters(admin) == list_evidence
+            assert action_list_counters(admin) == export_after
+            assert admin.execute(write_audit).fetchone() == before_walkthrough_writes
+            assert not admin.execute(
+                "select 1 from subscriptions where org=%s", ("Walkthrough Inactive",)
+            ).fetchone()
         finally:
             server.should_exit = True
             thread.join(10)
