@@ -98,7 +98,8 @@ def run(target):
     expected_sources = {
         "frontend/src/features/knowledge/EvidencePanel.tsx": "f76b8ad8c935b46c37d44bdd562c2adb76d17c8b071a2872e083a20e3920c354",
         "frontend/src/features/platform/Workspace.tsx": "e16419512144e1153e4c316e5e1224f0f04900127a83db55715a04e479002df2",
-        "frontend/src/features/knowledge/Knowledge.tsx": "5ca75788bb4dd203ada92d1f6cd183a49490b0f14da51a15f2d49b27dd443686",
+        "frontend/src/features/knowledge/Knowledge.tsx": "ba9a17a1d9980e9098c0bdafa4b717f7a93721fa1e434f78915627d3c89fb8f8",
+        "frontend/src/features/knowledge/actionExport.ts": "94105d83298a17a4f3413c340a39b769db0fcfc0b6ee9a28f020846b5c9477c2",
         "frontend/src/main.tsx": "80cb398cddc4736f90fa6944806a2c5ff6515a9679130bab84929ccf74a0399b",
         "backend/app/modules/knowledge/service.py": "409a1f69de6a6038a0a2da386004a23901114effcc464a1bae60fb1737204aea",
         "frontend/src/features/knowledge/SuggestedQuestions.tsx": "c7c486205d780bddea043cca475423b358beba9e9c4a5292e143d9e66cf43dbd",
@@ -173,6 +174,18 @@ def run(target):
                 "select status,citation from actions where org=%s and title=%s",
                 ("Cedar", "Fictional tray follow-up"),
             ).fetchone() == {"status": "doing", "citation": citation}
+            admin.commit()
+            print("Browser CI: authorized filtered CSV downloads", flush=True)
+            subprocess.run(
+                ["node", str(here / "smoke_stage25_candidate.mjs"), "--stage34-action-export"],
+                cwd=db.root, input=password.encode(), check=True, timeout=100,
+            )
+            export_after = action_list_counters(admin)
+            # Only two seed actions and the deliberate snapshot change use Save.
+            assert {key: export_after[key] - action_list_after[key] for key in action_list_after} == {
+                "actions": 2, "saves": 3, "save_audits": 3,
+            }
+            assert counters(admin) == list_evidence
         finally:
             server.should_exit = True
             thread.join(10)

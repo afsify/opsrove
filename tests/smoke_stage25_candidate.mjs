@@ -9,6 +9,11 @@ import {
   assertAuthorizedActionDraft,
 } from "./stage32_action_draft_acceptance.mjs";
 import { assertActionFiltersAndWorkspaceReset, assertActionStatusUsesExplicitSave } from "./stage33_action_list_acceptance.mjs";
+import {
+  assertChangedActionStopsExport,
+  assertFilteredActionDownload,
+  assertRevokedActionExport,
+} from "./stage34_action_export_acceptance.mjs";
 
 const { chromium } = createRequire(
   new URL("../frontend/package.json", import.meta.url),
@@ -293,9 +298,89 @@ async function runActionListSmoke(citation) {
   pass("title search and explicit status Save preserve the existing citation");
 }
 
+async function assertExportNavigationAborts(page, title) {
+  const button = page.getByRole("button", { name: "Download filtered actions CSV", exact: true });
+  const search = page.getByRole("searchbox", { name: "Search actions" });
+  await page.getByRole("button", { name: "actions", exact: true }).click();
+  await page.getByRole("heading", { name: title, exact: true }).waitFor();
+  await search.fill("no matching fictional action");
+  await page.getByRole("status").filter({ hasText: "No actions match your filters." }).waitFor();
+  assert.ok(await button.isDisabled());
+  await page.getByRole("button", { name: "Clear action filters", exact: true }).click();
+
+  let downloads = 0;
+  page.on("download", () => downloads++);
+  let ready, release, done;
+  const intercepted = new Promise((resolve) => { ready = resolve; });
+  const gate = new Promise((resolve) => { release = resolve; });
+  const completed = new Promise((resolve) => { done = resolve; });
+  await page.route("**/api/Cedar/actions", async (route) => {
+    try {
+      const response = await route.fetch();
+      assert.equal(response.status(), 200);
+      ready();
+      await gate;
+      await route.fulfill({ response }).catch(() => {});
+    } catch (error) {
+      ready(error);
+    } finally {
+      done();
+    }
+  }, { times: 1 });
+  try {
+    await button.click();
+    const error = await intercepted;
+    if (error) throw error;
+    assert.ok(await search.isDisabled());
+    assert.ok(await page.getByLabel("Workspace").isDisabled());
+    await page.reload({ waitUntil: "domcontentloaded" });
+  } finally {
+    release();
+  }
+  await completed;
+  await page.getByLabel("Workspace").selectOption("Delta");
+  await page.getByRole("button", { name: "actions", exact: true }).click();
+  await page.getByRole("heading", { name: "Fictional Delta rack review", exact: true }).waitFor();
+  assert.equal(await search.inputValue(), "");
+  assert.equal(downloads, 0);
+}
+
+async function runActionExportSmoke() {
+  const owner = await asOwner();
+  const title = '=Fictional café, "export"';
+  const description = "Stage34 export line one\nStage34 export line two";
+  const payload = { title, description, status: "open", assignee: "Tara", citation: null };
+  const { id } = await owner("save", payload);
+  assert.ok(Number.isSafeInteger(id));
+  await owner("save", {
+    title: "Fictional archived export", description: "Stage34 export hidden by status.",
+    status: "done", assignee: null, citation: null,
+  });
+  const expected = '"Title","Description","Status","Assignee"\r\n' +
+    `"'=Fictional café, ""export""","Stage34 export line one\nStage34 export line two","open","Tara"\r\n`;
+  await withDraftPage("Tara", (page) =>
+    assertFilteredActionDownload(page, "  STAGE34 EXPORT  ", expected, title, "Fictional Delta rack review"),
+  );
+  pass("filtered UTF-8 CSV has four fields, escapes formulas, and stays in the authorized workspace");
+
+  const updated = "Fictional revised export";
+  await withDraftPage("Tara", (page) =>
+    assertChangedActionStopsExport(page, title, updated, () => owner("save", { ...payload, id, title: updated })),
+  );
+  await withDraftPage("Tara", (page) => assertExportNavigationAborts(page, updated));
+  pass("changed list, empty filter, and interrupted navigation produce no download");
+
+  const setActionsGrant = (level) => owner("grant", { target: "Tara", area: "actions", level });
+  await withDraftPage("Tara", (page) =>
+    assertRevokedActionExport(page, updated, () => setActionsGrant(0), () => setActionsGrant(2)),
+  );
+  pass("revoked action-list access produces no download");
+}
+
 try {
   if (process.argv[2] === "--stage32-action-draft") await runActionDraftSmoke();
   else if (process.argv[2] === "--stage33-action-list") await runActionListSmoke(Number(process.argv[3]));
+  else if (process.argv[2] === "--stage34-action-export") await runActionExportSmoke();
   else await runPriorSmoke();
 } finally {
   await browser.close();

@@ -7,6 +7,14 @@ import {
 } from "react";
 import { EvidencePanel } from "./EvidencePanel";
 import { SuggestedQuestions } from "./SuggestedQuestions";
+import {
+  ACTION_STATUSES,
+  downloadActionsCsv,
+  filterActions,
+  isActionExportList,
+  sameExportActions,
+  type ActionStatus,
+} from "./actionExport";
 import type { EvidenceActionDraft, Tools } from "../platform/Workspace";
 type Answer = {
   answer: string | null;
@@ -19,8 +27,6 @@ type Search =
   | { phase: "result"; answer: Answer; question: string | null };
 
 type DocumentTarget = "library" | "upload";
-const ACTION_STATUSES = { open: "Open", doing: "In progress", done: "Done" } as const;
-type ActionStatus = keyof typeof ACTION_STATUSES;
 
 // Match names only, against the current workspace's already authorized rows.
 function matchesDocumentName(name: string, filter: string) {
@@ -83,6 +89,8 @@ export function Knowledge({
   const [actionSearch, setActionSearch] = useState("");
   const [actionStatus, setActionStatus] = useState("all");
   const [actionsLoaded, setActionsLoaded] = useState(false);
+  const [exportMessage, setExportMessage] = useState("");
+  const exportRequest = useRef<AbortController | null>(null);
   const actionSearchInput = useRef<HTMLInputElement>(null);
   const actionStatusInput = useRef<HTMLSelectElement>(null);
   const focusActionStatus = useRef(false);
@@ -163,6 +171,10 @@ export function Knowledge({
   useLayoutEffect(() => {
     if (tab === "qa" && focusQuestion) questionInput.current?.focus();
   }, [tab, focusQuestion]);
+  useLayoutEffect(
+    () => () => exportRequest.current?.abort(),
+    [api, level, tab],
+  );
   useLayoutEffect(() => {
     if (tab === "actions" && edit.id && focusActionStatus.current) {
       focusActionStatus.current = false;
@@ -585,13 +597,43 @@ The visitor badge limit is 12 badges.`}</code>
       </section>
     );
   }
-  const actionQuery = actionSearch.trim().toLowerCase();
   const actionFiltersActive = actionStatus !== "all" || actionSearch !== "";
-  const visibleActions = rows.filter((row) =>
-    (actionStatus === "all" || row.status === actionStatus) &&
-    (row.title.toLowerCase().includes(actionQuery) ||
-      row.description.toLowerCase().includes(actionQuery)),
-  );
+  const visibleActions = filterActions(rows, actionSearch, actionStatus);
+
+  function exportActions() {
+    if (!level || !actionsLoaded || !visibleActions.length || exportRequest.current) return;
+    const request = new AbortController();
+    exportRequest.current = request;
+    setExportMessage("");
+    run(async () => {
+      try {
+        // The existing list endpoint checks session, membership and read grants.
+        // Re-read before downloading, then require the visible rows to still agree.
+        const fresh: unknown = await api("actions", {}, undefined, request.signal);
+        if (request.signal.aborted) return;
+        if (!isActionExportList(fresh)) throw new Error("The action list could not be verified.");
+        const filtered = filterActions(fresh, actionSearch, actionStatus);
+        R(fresh);
+        if (!sameExportActions(visibleActions, filtered)) {
+          setExportMessage("Actions changed. Review the updated list before downloading.");
+          return;
+        }
+        downloadActionsCsv(filtered);
+        setExportMessage(`Download started for ${filtered.length} ${filtered.length === 1 ? "action" : "actions"}.`);
+      } catch (error) {
+        if (request.signal.aborted) return;
+        const status = (error as { status?: number }).status;
+        if (status === 401 || status === 403) {
+          R([]);
+          setActionsLoaded(false);
+          throw new Error("Action access could not be verified. No file was downloaded.");
+        }
+        throw error;
+      } finally {
+        if (exportRequest.current === request) exportRequest.current = null;
+      }
+    });
+  }
   return (
     <section>
       <article>
@@ -603,12 +645,18 @@ The visitor badge limit is 12 badges.`}</code>
               ref={actionSearchInput}
               type="search"
               value={actionSearch}
-              onChange={(event) => setActionSearch(event.target.value)}
+              onChange={(event) => {
+                setExportMessage("");
+                setActionSearch(event.target.value);
+              }}
             />
           </label>
           <label>
             Filter by status
-            <select value={actionStatus} onChange={(event) => setActionStatus(event.target.value)}>
+            <select value={actionStatus} onChange={(event) => {
+              setExportMessage("");
+              setActionStatus(event.target.value);
+            }}>
               <option value="all">All statuses</option>
               {Object.entries(ACTION_STATUSES).map(([value, label]) => (
                 <option key={value} value={value}>{label}</option>
@@ -619,12 +667,17 @@ The visitor badge limit is 12 badges.`}</code>
             <button type="button" onClick={() => {
               setActionSearch("");
               setActionStatus("all");
+              setExportMessage("");
               actionSearchInput.current?.focus();
             }}>
               Clear action filters
             </button>
           )}
+          <button type="button" disabled={!actionsLoaded || !visibleActions.length} onClick={exportActions}>
+            Download filtered actions CSV
+          </button>
         </div>
+        {exportMessage && <p role="status">{exportMessage}</p>}
         {actionsLoaded && (actionFiltersActive || rows.length === 0) && (
           <p role="status">
             {rows.length === 0
