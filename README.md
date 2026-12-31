@@ -1,6 +1,6 @@
 # OpsRove
 
-OpsRove is a portfolio project for finding and verifying facts in operational procedures. Its fictional Cedar and Delta workspaces demonstrate evidence-backed answers and tenant-aware access. Stage 34 is the browser-qualified checkpoint. The Stage 35 reviewer walkthrough is a proposed addition pending browser qualification.
+OpsRove is a portfolio project for finding and verifying facts in operational procedures. Its fictional Cedar and Delta workspaces demonstrate evidence-backed answers and tenant-aware access. Stage 35 qualified the reviewer walkthrough in synthetic browser CI.
 
 ## What it demonstrates
 
@@ -12,6 +12,8 @@ OpsRove is a portfolio project for finding and verifying facts in operational pr
 FastAPI serves the React and TypeScript client on one origin. PostgreSQL enforces tenant boundaries, with separate roles for schema maintenance and the API runtime. Retrieval is deterministic and limited to supported question forms and explicit fact patterns.
 
 GitHub Actions qualified the reviewer gateway and fictional database provisioner using disposable PostgreSQL, TLS and synthetic accounts. That qualification covers the CI environment. A managed-provider deployment, production identity and MFA remain outside the verified scope.
+
+Stage 36 proposes a release check that builds the locked frontend in CI and verifies that the reviewer gateway serves its HTML, JavaScript, and CSS over verified HTTPS. It exercises HTTP responses at the gateway. Browser navigation through TLS and managed-provider ingress remain separate qualification gates.
 
 ## Run locally on Windows
 
@@ -39,7 +41,7 @@ Provisioning prompts for a private local password. On later runs, start the exis
 
 ### Try it
 
-In the Stage 35 candidate, open **Review walkthrough** inside an active Knowledge workspace to see the steps available under your grants.
+Open **Review walkthrough** inside an active Knowledge workspace to see the steps available under your grants.
 
 Sign in as Mira, enter Cedar, and explicitly opt in to activate Knowledge. Upload [Cedar.md](samples/Cedar.md) and ask “What is the dispatch deadline?” Open the citation to verify line 2. Ask “What is the delivery deadline?” to see abstention. For the Markdown case, upload a separate Markdown file containing the room inspection field above and ask “What is the room inspection deadline?”
 

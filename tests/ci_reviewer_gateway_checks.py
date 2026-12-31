@@ -4,6 +4,7 @@ import base64
 import http.client
 import json
 import os
+import re
 import shutil
 import socket
 import ssl
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import time
 from http.cookies import SimpleCookie
+from html.parser import HTMLParser
 from pathlib import Path
 from secrets import token_urlsafe
 
@@ -200,6 +202,61 @@ def check_narrative_count(send, post, authorized):
     print("Stage 30 CI: count suggestion, citation, tenant denial and abstention passed", flush=True)
 
 
+def check_built_frontend(port, trust, credentials, assertion):
+    """Require the exact locked build to pass through the real reviewer gate."""
+    class BuildLinks(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.entries = set()
+
+        def handle_starttag(self, tag, attributes):
+            values = dict(attributes)
+            if tag == "script" and values.get("type") == "module":
+                self.entries.add((values.get("src"), "js"))
+            if tag == "link" and values.get("rel") == "stylesheet":
+                self.entries.add((values.get("href"), "css"))
+
+    dist = ROOT / "frontend" / "dist"
+    index = (dist / "index.html").read_bytes()
+    links = BuildLinks()
+    links.feed(index.decode("utf-8"))
+    assert {kind for _, kind in links.entries} == {"js", "css"}
+
+    def check(path, expected, media):
+        assert_denied(request(port, trust, "GET", path), 401)
+        assert_denied(request(port, trust, "GET", path, {"Authorization": "Basic d3Jvbmc="}), 401)
+        for bypass in (
+            {"X-OpsRove-Edge-Assertion": assertion},
+            credentials | {"X-OpsRove-Edge-Assertion": assertion},
+            credentials | {"Host": "wrong.opsrove.test"},
+        ):
+            assert_denied(request(port, trust, "GET", path, bypass), 404)
+        status, headers, body = request(port, trust, "GET", path, credentials)
+        assert status == 200 and body == expected
+        assert headers.get("Cache-Control") == "no-store"
+        assert headers.get_content_type() in media
+
+    check("/", index, {"text/html"})
+    for path, kind in links.entries:
+        assert path and re.fullmatch(rf"/assets/[A-Za-z0-9_-]+\.{kind}", path)
+        asset = dist / path.lstrip("/")
+        assert asset.is_file() and not asset.is_symlink()
+        content_type = {"text/javascript", "application/javascript"} if kind == "js" else {"text/css"}
+        check(path, asset.read_bytes(), content_type)
+
+    plain = http.client.HTTPConnection("127.0.0.1", port, timeout=4)
+    try:
+        plain.request("GET", "/", headers={"Host": HOST})
+        response = plain.getresponse()
+    except (ConnectionResetError, BrokenPipeError, http.client.RemoteDisconnected):
+        pass
+    else:
+        assert response.status in (400, 403, 404) and response.read() != index
+    finally:
+        plain.close()
+    print("Stage 36 CI: exact built HTML, JavaScript and CSS behind verified reviewer HTTPS", flush=True)
+
+
 def check_direct_tls(env, synthetic_password):
     from backend.app import main
 
@@ -259,6 +316,8 @@ def check_direct_tls(env, synthetic_password):
                 assert_denied(request(port, trust, "GET", "/api/limits", headers), 404)
             status, _, _ = request(port, trust, "GET", "/api/limits", credentials)
             assert status == 200
+            if os.getenv("OPS_CI_STAGE36_ASSETS") == "1":
+                check_built_frontend(port, trust, credentials, assertion)
 
             print("Reviewer CI: session, CSRF, workspace and exact citation", flush=True)
             caller = credentials | {"Origin": ORIGIN}
