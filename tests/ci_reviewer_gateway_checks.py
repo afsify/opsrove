@@ -273,6 +273,78 @@ def check_narrative_role(send, post, authorized, main):
     print("Stage 38 CI: role suggestion, exact citation, tenant denial and citation-free abstention passed", flush=True)
 
 
+def check_required_form(send, post, authorized, main):
+    """Qualify explicit required form identifier against the real HTTPS reviewer."""
+    name = "Fictional Room Form.md"
+    quote = "The room handover required form is FORM-123."
+    question = "What is the room handover required form?"
+
+    def upload(filename, line, section="Current"):
+        status, _, body = send(
+            "POST", f"/api/Cedar/upload?name={filename.replace(' ', '%20')}",
+            authorized | {"Content-Type": "application/octet-stream"},
+            f"# {section}\n{line}\n".encode(),
+        )
+        assert status == 200, "Form fixture upload failed"
+        return json.loads(body)["id"]
+
+    def invoke(org, op, payload):
+        return post(f"/api/{org}/{op}", payload, authorized)
+
+    def citations():
+        with main.connect() as runtime:
+            runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
+            return runtime.execute("select count(*) n from citations").fetchone()["n"]
+
+    def abstain(document):
+        before = citations()
+        status, _, body = invoke("Cedar", "suggestions", {"id": document})
+        assert status == 200 and json.loads(body) == [], "Unsupported form was suggested"
+        status, _, body = invoke("Cedar", "ask", {"question": question})
+        assert status == 200 and json.loads(body) == {
+            "answer": None, "reason": "No single explicit fact supports this question.",
+        }, "Unsupported form was answered"
+        assert citations() == before, "Abstention created a citation"
+
+    doc = upload(name, quote)
+    status, _, body = invoke("Cedar", "suggestions", {"id": doc})
+    assert status == 200 and json.loads(body) == [question]
+    status, _, body = invoke("Cedar", "ask", {"question": question})
+    assert status == 200
+    answer = json.loads(body)
+    citation = answer["citation"]
+    assert answer["answer"] == f"{quote} [{citation}]"
+    status, _, body = invoke("Cedar", "citation", {"id": citation, "include_context": True})
+    assert status == 200
+    evidence = json.loads(body)
+    assert (evidence["name"], evidence["quote"], evidence["first_line"], evidence["last_line"]) == (
+        name, quote, 2, 2,
+    )
+    assert {"line": 2, "text": quote} in evidence["context"]
+    for op, payload in (
+        ("suggestions", {"id": doc}), ("ask", {"question": question}), ("citation", {"id": citation}),
+    ):
+        assert invoke("Delta", op, payload)[0] == 403, "Foreign form operation was accepted"
+    for filename, other in (
+        ("Fictional Room Form Copy.md", quote),
+        ("Fictional Room Form Conflict.md", quote.replace("FORM-123", "FORM-456")),
+    ):
+        competitor = upload(filename, other)
+        abstain(doc)
+        assert invoke("Cedar", "remove", {"id": competitor})[0] == 200
+    assert invoke("Cedar", "remove", {"id": doc})[0] == 200
+    for filename, line, section in (
+        ("Fictional Room Form Draft.md", quote, "Draft"),
+        ("Fictional Room Form Condition.md", quote[:-1] + " if approved.", "Current"),
+        ("Fictional Room Form Access.md", quote, "Access"),
+        ("Fictional Room Form Invalid.md", quote.replace("FORM-123", "FORM-12"), "Current"),
+    ):
+        unsupported = upload(filename, line, section)
+        abstain(unsupported)
+        assert invoke("Cedar", "remove", {"id": unsupported})[0] == 200
+    print("Stage 39 CI: form suggestion, exact citation, tenant denial and citation-free abstention passed", flush=True)
+
+
 def check_built_frontend(port, trust, credentials, assertion):
     """Require the exact locked build to pass through the real reviewer gate."""
     class BuildLinks(HTMLParser):
@@ -463,6 +535,8 @@ def check_direct_tls(env, synthetic_password):
                     check_narrative_count(send, post, authorized)
                 if os.getenv("OPS_CI_STAGE38_ROLE") == "1":
                     check_narrative_role(send, post, authorized, main)
+                if os.getenv("OPS_CI_STAGE39_FORM") == "1":
+                    check_required_form(send, post, authorized, main)
             if os.getenv("OPS_CI_STAGE37_BROWSER") == "1":
                 check_trusted_browser(port, ca, reviewer, synthetic_password, answer["citation"])
         finally:

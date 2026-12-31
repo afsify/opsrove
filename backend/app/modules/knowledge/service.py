@@ -172,6 +172,22 @@ def excluded_role_context(text):
     )
 
 
+REQUIRED_FORM = re.compile(
+    r"The ((?i:(?=[a-z0-9 -]{1,61} is )[a-z][a-z0-9]*(?:[ -][a-z0-9]+)* required form))"
+    r" is (FORM-[0-9]{3,6})\.",
+    re.ASCII,
+)
+FORM_EXCLUSION = re.compile(
+    r"\b(?:access|security|credential[s]?|password[s]?|passcode[s]?|pin|legal|law|court"
+    r"|compliance|consent|identity|personal|confidential|privacy|license|authentication)\b",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def excluded_form_context(text):
+    return excluded_role_context(text) or FORM_EXCLUSION.search(text)
+
+
 def evidence_parts(quote):
     # A complete deadline or start-time sentence, with its literal field label.
     # Clock range and evidence uniqueness remain the resolver's responsibility.
@@ -195,6 +211,10 @@ def evidence_parts(quote):
     role = NARRATIVE_ROLE.fullmatch(quote)
     if role and not excluded_role_context(role[1]):
         return role[1].lower(), role[2]
+
+    form = REQUIRED_FORM.fullmatch(quote)
+    if form and not excluded_form_context(form[1]):
+        return form[1].lower(), form[2]
 
     # Allow one list marker with ordinary spacing before a complete bold label.
     # Only the parsing copy changes. Citations use the original quote.
@@ -237,6 +257,8 @@ def supported_passage(field, rows):
         return None if COUNT_EXCLUSION.search(row["section"]) else row
     if NARRATIVE_ROLE.fullmatch(row["quote"]):
         return None if excluded_role_context(row["section"]) else row
+    if REQUIRED_FORM.fullmatch(row["quote"]):
+        return None if excluded_form_context(row["section"]) else row
     if not re.fullmatch(
         r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?: IST)?\.?"
         r"|(?:0?[1-9]|1[0-2]):[0-5][0-9] (?i:am|pm)\.?"
