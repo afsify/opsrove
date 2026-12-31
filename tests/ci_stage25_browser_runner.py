@@ -101,7 +101,7 @@ def run(target):
         "frontend/src/features/knowledge/Knowledge.tsx": "ba9a17a1d9980e9098c0bdafa4b717f7a93721fa1e434f78915627d3c89fb8f8",
         "frontend/src/features/knowledge/actionExport.ts": "94105d83298a17a4f3413c340a39b769db0fcfc0b6ee9a28f020846b5c9477c2",
         "frontend/src/main.tsx": "80cb398cddc4736f90fa6944806a2c5ff6515a9679130bab84929ccf74a0399b",
-        "backend/app/modules/knowledge/service.py": "409a1f69de6a6038a0a2da386004a23901114effcc464a1bae60fb1737204aea",
+        "backend/app/modules/knowledge/service.py": "3b584bc04c41011d7c02415296a4a2f68f02c45baada48ebb18a9136b74db439",
         "frontend/src/features/knowledge/SuggestedQuestions.tsx": "c7c486205d780bddea043cca475423b358beba9e9c4a5292e143d9e66cf43dbd",
         "frontend/src/features/knowledge/selectionPolicy.ts": "b9d6218a72490b7042be68c84bbaef7239989558dab35324b8b6c1747917dd32",
     }

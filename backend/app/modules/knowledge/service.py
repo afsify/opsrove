@@ -155,6 +155,23 @@ COUNT_EXCLUSION = re.compile(
 )
 
 
+NARRATIVE_ROLE = re.compile(
+    r"The ((?i:(?=[a-z0-9 -]{1,61} is )[a-z][a-z0-9]*(?:[ -][a-z0-9]+)* responsible role))"
+    r" is the (shift manager|operations coordinator|inventory clerk|front desk supervisor"
+    r"|housekeeping supervisor|team lead)\.",
+    re.ASCII,
+)
+ROLE_EXCLUSION = re.compile(r"\b(?:acting|secondary|relief|substitute|alternatives?)\b", re.I | re.ASCII)
+
+
+def excluded_role_context(text):
+    return (
+        DURATION_QUALIFIER.search(text)
+        or COUNT_EXCLUSION.search(text)
+        or ROLE_EXCLUSION.search(text)
+    )
+
+
 def evidence_parts(quote):
     # A complete deadline or start-time sentence, with its literal field label.
     # Clock range and evidence uniqueness remain the resolver's responsibility.
@@ -174,6 +191,10 @@ def evidence_parts(quote):
     count = NARRATIVE_COUNT.fullmatch(quote)
     if count and not (DURATION_QUALIFIER.search(count[1]) or COUNT_EXCLUSION.search(count[1])):
         return count[1].lower(), count[2]
+
+    role = NARRATIVE_ROLE.fullmatch(quote)
+    if role and not excluded_role_context(role[1]):
+        return role[1].lower(), role[2]
 
     # Allow one list marker with ordinary spacing before a complete bold label.
     # Only the parsing copy changes. Citations use the original quote.
@@ -214,6 +235,8 @@ def supported_passage(field, rows):
     # The structured value allowlist below remains specific to clocks and durations.
     if NARRATIVE_COUNT.fullmatch(row["quote"]):
         return None if COUNT_EXCLUSION.search(row["section"]) else row
+    if NARRATIVE_ROLE.fullmatch(row["quote"]):
+        return None if excluded_role_context(row["section"]) else row
     if not re.fullmatch(
         r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?: IST)?\.?"
         r"|(?:0?[1-9]|1[0-2]):[0-5][0-9] (?i:am|pm)\.?"
