@@ -13,7 +13,7 @@ FastAPI serves the React and TypeScript client on one origin. PostgreSQL enforce
 
 GitHub Actions qualified the reviewer gateway and fictional database provisioner using disposable PostgreSQL, TLS and synthetic accounts. That qualification covers the CI environment. A managed-provider deployment, production identity and MFA remain outside the verified scope.
 
-Stage 36 proposes a release check that builds the locked frontend in CI and verifies that the reviewer gateway serves its HTML, JavaScript, and CSS over verified HTTPS. It exercises HTTP responses at the gateway. Browser navigation through TLS and managed-provider ingress remain separate qualification gates.
+Stage 36 passed its synthetic release check. CI built the locked frontend and verified the exact HTML, JavaScript, and CSS through the reviewer HTTPS gateway. Stage 37 adds a pending Chromium check using a disposable trust store and a one-run test CA. Managed-provider ingress and deployment remain unqualified.
 
 ## Run locally on Windows
 

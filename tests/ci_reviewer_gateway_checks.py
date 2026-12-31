@@ -257,6 +257,23 @@ def check_built_frontend(port, trust, credentials, assertion):
     print("Stage 36 CI: exact built HTML, JavaScript and CSS behind verified reviewer HTTPS", flush=True)
 
 
+def check_trusted_browser(port, ca, reviewer, password, citation):
+    assert os.getenv("GITHUB_ACTIONS") == "true"
+    with tempfile.TemporaryDirectory(prefix="opsrove-browser-home-", dir=os.environ["RUNNER_TEMP"]) as home:
+        browser_env = {
+            "PATH": os.environ["PATH"], "HOME": home, "XDG_CONFIG_HOME": home, "XDG_CACHE_HOME": home,
+            "XDG_DATA_HOME": str(Path(home) / ".local" / "share"), "LC_ALL": "C",
+            "PLAYWRIGHT_BROWSERS_PATH": os.environ["PLAYWRIGHT_BROWSERS_PATH"],
+        }
+        subprocess.run(
+            ["node", "tests/ci_trusted_reviewer_browser.mjs"], cwd=ROOT, env=browser_env, timeout=100,
+            input=json.dumps(dict(port=port, ca=str(ca), reviewer=reviewer, password=password,
+                                  citation=citation, quote=QUOTE, file=FILE)).encode(),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+        )
+    print("Stage 37 CI: trusted Chromium reviewer navigation, exact citation, CSRF and tenant denial", flush=True)
+
+
 def check_direct_tls(env, synthetic_password):
     from backend.app import main
 
@@ -373,6 +390,8 @@ def check_direct_tls(env, synthetic_password):
                 check_narrative_duration(send, post, authorized)
                 if os.getenv("OPS_CI_STAGE30_COUNT") == "1":
                     check_narrative_count(send, post, authorized)
+            if os.getenv("OPS_CI_STAGE37_BROWSER") == "1":
+                check_trusted_browser(port, ca, reviewer, synthetic_password, answer["citation"])
         finally:
             if process.poll() is None:
                 process.terminate()
