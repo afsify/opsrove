@@ -39,6 +39,8 @@ export function Knowledge({
   run,
   tab,
   workspace,
+  busy,
+  accessRole,
   levels,
   question,
   setQuestion,
@@ -57,6 +59,8 @@ export function Knowledge({
 }: Tools & {
   tab: string;
   workspace: string;
+  busy: boolean;
+  accessRole: string;
   levels: Record<string, number>;
   question: string;
   setQuestion: (question: string) => void;
@@ -89,6 +93,9 @@ export function Knowledge({
   const libraryHeading = useRef<HTMLHeadingElement>(null);
   const librarySearch = useRef<HTMLInputElement>(null);
   const passageInput = useRef<HTMLInputElement>(null);
+  const recoveryFocus = useRef(documentTarget === "passages" ? {
+    api, workspace, accessRole, module: levels.module, docs: levels.docs,
+  } : null);
   const [documentFilter, setDocumentFilter] = useState("");
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [actionSearch, setActionSearch] = useState("");
@@ -190,16 +197,33 @@ export function Knowledge({
     if (tab === "qa") return;
     run(async () => {
       await load();
-      if (documentTarget)
+      if (documentTarget && documentTarget !== "passages")
         requestAnimationFrame(() => {
           if (documentTarget === "upload" && docsLevel >= 2)
             uploadInput.current?.focus();
-          else if (documentTarget === "passages" && docsLevel >= 1)
-            passageInput.current?.focus();
           else libraryHeading.current?.focus();
         });
     });
   }, []);
+  // run() disables the enclosing fieldset until its final busy=false commit.
+  // A frame scheduled from the load callback can precede that commit and lose
+  // focus. The explicit recovery intent is one-shot and identity/grant-bound.
+  useLayoutEffect(() => {
+    const intent = recoveryFocus.current;
+    if (!intent) return;
+    if (tab !== "documents" || documentTarget !== "passages" || docsLevel < 1 ||
+        intent.api !== api || intent.workspace !== workspace ||
+        intent.accessRole !== accessRole || intent.module !== levels.module ||
+        intent.docs !== levels.docs) {
+      recoveryFocus.current = null;
+      return;
+    }
+    const input = passageInput.current;
+    if (!libraryLoaded || busy || !input || input.matches(":disabled")) return;
+    recoveryFocus.current = null;
+    input.focus();
+  }, [tab, documentTarget, docsLevel, api, workspace, accessRole,
+      levels.module, levels.docs, libraryLoaded, busy]);
 
   async function ask() {
     if (askRequest.current) return;

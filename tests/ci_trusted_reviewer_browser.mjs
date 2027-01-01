@@ -155,20 +155,79 @@ if (passageMode === "recovery") {
     assert.equal(count("passage-search"), 0);
     assert.equal(count("citation"), 0);
     tracePhase("RECOVERY_NAVIGATE");
-    await recoveryButton.click();
     const form = page.getByRole("form", { name: "Passage search" });
     const field = form.getByLabel("Passage text");
     const submit = form.getByRole("button", { name: "Find passages", exact: true });
-    await field.waitFor();
-    await page.getByText("Enter a word or exact phrase you want to find. Your earlier question has not been searched again. Matches are not generated answers.", { exact: true }).waitFor();
-    tracePhase("RECOVERY_FOCUS");
-    await page.waitForFunction(() => {
-      const input = document.querySelector('form[aria-label="Passage search"] input[type="search"]');
-      return input !== null && document.activeElement === input;
+    // Hold only the genuine document-list response while the explicit
+    // recovery navigation leaves the application fieldset disabled.
+    await page.evaluate(() => {
+      const key = "__opsroveRecoveryFocusGate", nativeFetch = window.fetch;
+      if (Object.prototype.hasOwnProperty.call(window, key)) throw Error("Gate already installed");
+      let release;
+      const held = new Promise(resolve => { release = resolve; });
+      const probe = { started: false, positive: false, invalid: false, failed: false,
+        returned: false, release, restore() {
+          release();
+          if (window.fetch !== wrapped) throw Error("Fetch identity changed");
+          window.fetch = nativeFetch;
+          delete window[key];
+        } };
+      function wrapped(...args) {
+        const [input, init] = args;
+        if (probe.started || input !== "/api/Cedar/documents" || init?.method !== "POST")
+          return Reflect.apply(nativeFetch, this, args);
+        probe.started = true;
+        return (async () => {
+          try {
+            const response = await Reflect.apply(nativeFetch, this, args);
+            const rows = await response.clone().json();
+            probe.positive = response.status === 200 && Array.isArray(rows) &&
+              rows.some(row => row.name === "Fictional Amber Recovery.md" && row.version === 1);
+            probe.invalid = !probe.positive;
+            await held;
+            probe.returned = true;
+            return response;
+          } catch (error) { probe.failed = true; throw error; }
+        })();
+      }
+      window[key] = probe;
+      window.fetch = wrapped;
     });
-    assert.equal(await field.inputValue(), "");
-    assert.equal(count("passage-search"), 0);
-    assert.equal(count("ask"), 1);
+    try {
+      await recoveryButton.click();
+      tracePhase("RECOVERY_BUSY_GATE");
+      await page.waitForFunction(() => {
+        const gate = window.__opsroveRecoveryFocusGate;
+        return gate?.positive || gate?.invalid || gate?.failed;
+      });
+      assert.deepEqual(await page.evaluate(() => {
+        const { started, positive, invalid, failed, returned } = window.__opsroveRecoveryFocusGate;
+        return { started, positive, invalid, failed, returned };
+      }), { started: true, positive: true, invalid: false, failed: false, returned: false });
+      await field.waitFor();
+      assert.equal(await field.isDisabled(), true);
+      assert.equal(await field.evaluate(el => document.activeElement === el), false);
+      assert.equal(await field.inputValue(), "");
+      assert.equal(count("passage-search"), 0);
+      await page.evaluate(() => window.__opsroveRecoveryFocusGate.release());
+      tracePhase("RECOVERY_ENABLED");
+      await page.waitForFunction(() => {
+        const gate = window.__opsroveRecoveryFocusGate;
+        const input = document.querySelector('form[aria-label="Passage search"] input[type="search"]');
+        return gate?.returned && input && !input.matches(":disabled");
+      });
+      await page.getByText("Enter a word or exact phrase you want to find. Your earlier question has not been searched again. Matches are not generated answers.", { exact: true }).waitFor();
+      tracePhase("RECOVERY_FOCUS");
+      await page.waitForFunction(() => {
+        const input = document.querySelector('form[aria-label="Passage search"] input[type="search"]');
+        return input !== null && document.activeElement === input;
+      });
+      assert.equal(await field.inputValue(), "");
+      assert.equal(count("passage-search"), 0);
+      assert.equal(count("ask"), 1);
+    } finally {
+      await page.evaluate(() => window.__opsroveRecoveryFocusGate?.restore());
+    }
     tracePhase("RECOVERY_LITERAL");
     const phrase = "amber parcel tray";
     await field.fill(phrase);
