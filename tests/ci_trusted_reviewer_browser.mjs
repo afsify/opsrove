@@ -342,13 +342,59 @@ if (passageMode !== undefined) {
       assert.equal(await result.count(), 0);
       tracePhase("CSRF_SETUP");
       await search(phrase);
-      await page.route(pattern, (route) => route.fallback({
-        headers: { ...route.request().headers(), "x-csrf-token": "" },
-      }), { times: 1 });
-      tracePhase("CSRF_ASSERT");
-      await submit.click();
-      await page.getByText("Passage search is unavailable with your current access.", { exact: true }).waitFor();
-      assert.equal(await result.count(), 0);
+      const beforeCsrf = count();
+      // Exercise the real server rejection without a one-shot Playwright
+      // fallback that can incur an asynchronous already-handled route error.
+      await page.evaluate((phrase) => {
+        const key = "__opsroveStage43CsrfProbe";
+        if (Object.prototype.hasOwnProperty.call(window, key)) throw new Error("CSRF probe already installed");
+        const nativeFetch = window.fetch;
+        const probe = {
+          used: false, existingHeader: false, signalPreserved: false,
+          status: null, failed: false,
+          restore: () => {
+            if (window.fetch !== deniedFetch) throw new Error("CSRF probe fetch identity changed");
+            window.fetch = nativeFetch;
+            delete window[key];
+          },
+        };
+        function deniedFetch(...args) {
+          const [input, init] = args;
+          let selected = false;
+          if (!probe.used && input === "/api/Cedar/passage-search" &&
+              init?.method === "POST" && typeof init.body === "string") {
+            try { selected = JSON.parse(init.body)?.target === phrase; } catch {}
+          }
+          if (!selected) return Reflect.apply(nativeFetch, this, args);
+          probe.used = true;
+          const headers = new Headers(init.headers);
+          probe.existingHeader = Boolean(headers.get("X-CSRF-Token"));
+          headers.set("X-CSRF-Token", "");
+          const forwarded = { ...init, headers };
+          probe.signalPreserved = init.signal instanceof AbortSignal && forwarded.signal === init.signal;
+          // All other request options and original fetch behavior are retained.
+          // Return the actual server response; errors propagate unchanged.
+          return Reflect.apply(nativeFetch, this, [input, forwarded, ...args.slice(2)]).then(
+            (response) => { probe.status = response.status; return response; },
+            (error) => { probe.failed = true; throw error; },
+          );
+        }
+        window[key] = probe;
+        window.fetch = deniedFetch;
+      }, phrase);
+      try {
+        tracePhase("CSRF_ASSERT");
+        await submit.click();
+        await page.getByText("Passage search is unavailable with your current access.", { exact: true }).waitFor();
+        assert.deepEqual(await page.evaluate(() => {
+          const { used, existingHeader, signalPreserved, status, failed } = window.__opsroveStage43CsrfProbe;
+          return { used, existingHeader, signalPreserved, status, failed };
+        }), { used: true, existingHeader: true, signalPreserved: true, status: 403, failed: false });
+        assert.equal(count(), beforeCsrf + 1);
+        assert.equal(await result.count(), 0);
+      } finally {
+        await page.evaluate(() => window.__opsroveStage43CsrfProbe?.restore());
+      }
       tracePhase("FOCUS_CLEAR");
       await search(phrase);
       const beforeFocus = count();
