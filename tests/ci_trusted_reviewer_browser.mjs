@@ -169,9 +169,30 @@ if (passageMode !== undefined) {
       const seenOld = new Promise((resolve) => { markOld = resolve; });
       let finishOld;
       const handledOld = new Promise((resolve) => { finishOld = resolve; });
+      let oldRequest;
+      let terminalOld;
+      const oldTerminal = new Promise((resolve) => { terminalOld = resolve; });
+      const finished = (request) => {
+        if (request === oldRequest) terminalOld("finished");
+      };
+      const failed = (request) => {
+        if (request === oldRequest) terminalOld("failed");
+      };
+      const bounded = async (promise, label) => {
+        let timer;
+        try {
+          return await Promise.race([
+            promise,
+            new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), 10000); }),
+          ]);
+        } finally {
+          clearTimeout(timer);
+        }
+      };
       const holdOld = async (route) => {
         const request = route.request();
         if (request.method() === "POST" && request.postDataJSON().target === phrase) {
+          oldRequest = request;
           markOld();
           await oldGate;
           // An aborted fetch may already have disposed of this interception.
@@ -180,12 +201,15 @@ if (passageMode !== undefined) {
           await route.fallback();
         }
       };
+      page.on("requestfinished", finished);
+      page.on("requestfailed", failed);
       await page.route(pattern, holdOld);
+      let settled = false;
       try {
         tracePhase("LATE_REQUEST");
         await field.fill(phrase);
         await submit.click();
-        await Promise.race([seenOld, new Promise((_, reject) => setTimeout(() => reject(new Error("Delayed request did not arrive")), 10000))]);
+        await bounded(seenOld, "Delayed request did not arrive");
         tracePhase("LATE_EDIT");
         await field.fill("no such fictional Stage43 phrase");
         assert.equal(await ready.count(), 0);
@@ -194,15 +218,27 @@ if (passageMode !== undefined) {
         await noMatches.waitFor();
         tracePhase("LATE_RELEASE");
         releaseOld();
-        await handledOld;
-        await page.unroute(pattern, holdOld);
-        tracePhase("LATE_ASSERT");
-        assert.equal(await result.count(), 0);
-        await noMatches.waitFor();
+        await bounded(handledOld, "Delayed route did not release");
+        tracePhase("LATE_TERMINAL");
+        const terminal = await bounded(oldTerminal, "Delayed request did not reach a terminal event");
+        assert.ok(terminal === "failed" || terminal === "finished");
+        settled = true;
       } finally {
         releaseOld();
+        if (settled) tracePhase("LATE_UNROUTE");
         await page.unroute(pattern, holdOld);
+        page.off("requestfinished", finished);
+        page.off("requestfailed", failed);
       }
+      // Wait for renderer commit opportunities after the old browser request
+      // actually settles, rather than assuming route handoff means settlement.
+      tracePhase("LATE_SETTLED");
+      await page.evaluate(() => new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      tracePhase("LATE_ASSERT_STALE_ABSENT");
+      assert.equal(await result.count(), 0);
+      tracePhase("LATE_ASSERT_EMPTY_RETAINED");
+      await noMatches.waitFor();
 
       // Error shapes are explicit test-only interceptions, not a substitute for
       // any successful real API case above.
