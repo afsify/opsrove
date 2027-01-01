@@ -468,9 +468,10 @@ def check_passage_search(send, post, authorized, main):
 
     calls = 0
 
-    def search(term):
+    def search(term, doc=None):
         nonlocal calls
-        status, _, body = post(path, {"target": term}, authorized)
+        payload = {"target": term} if doc is None else {"target": term, "id": doc}
+        status, _, body = post(path, payload, authorized)
         assert status == 200, "Literal passage discovery failed"
         calls += 1
         response = json.loads(body)
@@ -506,6 +507,12 @@ def check_passage_search(send, post, authorized, main):
         result = search(" mixed_50% [TRAY]. ")
         assert result["truncated"] is False and len(result["matches"]) == 1
         evidence(result["matches"][0], primary, name, 2, literal)
+        assert search("MIXED_50% [tray].", primary) == result
+        for invalid in (0, -1, True, 1.5, "7", 2**53, None):
+            assert post(path, {"target": "MIXED_50%", "id": invalid}, authorized)[0] == 422
+        foreign_status, _, foreign_body = post(path, {"target": "MIXED_50%", "id": foreign}, authorized)
+        absent_status, _, absent_body = post(path, {"target": "MIXED_50%", "id": 2**53 - 1}, authorized)
+        assert foreign_status == absent_status == 404 and json.loads(foreign_body) == json.loads(absent_body)
         assert search("Foreign-only Stage42 needle") == {"matches": [], "truncated": False}
         assert search("No matching fictional passage phrase") == {"matches": [], "truncated": False}
         for target in ("", "   ", "\nneedle", "needle\t", "x" * 121):
@@ -533,8 +540,10 @@ def check_passage_search(send, post, authorized, main):
         try:
             set_grants(docs=0)
             assert post(path, {"target": "MIXED_50%"}, authorized)[0] == 403
+            assert post(path, {"target": "MIXED_50%", "id": primary}, authorized)[0] == 403
             set_grants(docs=1, qa=0)
             assert search("MIXED_50% [tray].") == result
+            assert search("MIXED_50% [tray].", primary) == result
             set_grants(module=0)
             assert post(path, {"target": "MIXED_50%"}, authorized)[0] == 403
         finally:
@@ -550,7 +559,13 @@ def check_passage_search(send, post, authorized, main):
             evidence(row, capped, capped_name, number, quote)
         extra = upload("Fictional Extra Search.md", [marker + " 21."])
         assert search(marker) == {"matches": twenty["matches"], "truncated": True}
+        assert search(marker, capped) == twenty
+        assert search(marker, primary) == {"matches": [], "truncated": False}
+        scoped_extra = search(marker, extra)
+        assert scoped_extra["truncated"] is False and len(scoped_extra["matches"]) == 1
+        evidence(scoped_extra["matches"][0], extra, "Fictional Extra Search.md", 2, marker + " 21.")
         remove(extra)
+        assert post(path, {"target": marker, "id": extra}, authorized)[0] == 404
         assert search(marker) == twenty
         remove(primary)
         assert search("MIXED_50% [tray].") == {"matches": [], "truncated": False}
@@ -573,6 +588,7 @@ def check_passage_search(send, post, authorized, main):
                 ).rowcount == 1
     print("Stage 42 CI: literal matches, exact lines, cap, tenant and grant denial, metering, audit and abstention passed",
           flush=True)
+    print("Stage 46 CI: explicit document scope, exact metadata, scope-specific cap, foreign/deleted denial, strict input and audit passed", flush=True)
 
 
 def check_passage_source_validation(send, post, authorized, main):
@@ -750,6 +766,7 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                     "TLS_UNTRUSTED", "TLS_IMPORT", "TLS_NO_AUTH", "AUTH_BROWSER",
                     "AUTH_NAVIGATION", "LOGIN", "COOKIE", "FORM_MOUNT",
                     "TYPE_NO_AUTO", "FIRST_SUBMIT", "FIRST_RESULT_COUNT", "FIRST_RESULT_METADATA",
+                    "SCOPE_SELECT", "SCOPE_EMPTY", "SCOPE_FILTERED", "SCOPE_CLEAR",
                     "SOURCE_EXPLICIT", "SOURCE_CLOSE", "SOURCE_LATE", "SOURCE_DENIAL", "SOURCE_MISMATCH", "SOURCE_MUTATION_CLEAR",
                     "FIRST_RESULT_QUOTE", "VIEWER_ROLE", "VIEWER_QA_DENIED", "VIEWER_RETURN",
                     "EMPTY_RESULT", "CAP_SEARCH", "CAP_RESULTS", "LATE_ROUTE_SETUP",
@@ -873,6 +890,7 @@ def check_passage_search_browser(port, ca, reviewer, password, citation, main):
     print("Stage 43 CI: explicit passage search, exact line display, cap/empty, stale/error/grant and lifecycle browser checks passed",
           flush=True)
     print("Stage 45 CI: explicit verified source, actual document and CSRF, stale source closure, mismatch denial and docs-only mobile browser passed", flush=True)
+    print("Stage 46 CI: explicit browser scope selection, no auto-search, exact restricted matches, empty and reset on owner desktop and docs-only mobile passed", flush=True)
 
 
 def check_direct_tls(env, synthetic_password):

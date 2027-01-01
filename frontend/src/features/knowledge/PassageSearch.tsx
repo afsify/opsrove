@@ -51,8 +51,21 @@ function hasDocumentAccess(value: unknown) {
     positiveSafeInteger(value.levels.module) && positiveSafeInteger(value.levels.docs);
 }
 
-export function PassageSearch({ api, workspace }: Pick<Tools, "api"> & { workspace: string }) {
+type DocumentScope = { id: number; version: number; name: string };
+
+function isDocumentScope(value: unknown): value is DocumentScope {
+  return isRecord(value) && positiveSafeInteger(value.id) &&
+    positiveSafeInteger(value.version) && typeof value.name === "string" && Boolean(value.name);
+}
+
+export function PassageSearch({ api, workspace, documents }: Pick<Tools, "api"> & {
+  workspace: string; documents: unknown[];
+}) {
   const [target, setTarget] = useState("");
+  const [scope, setScope] = useState("");
+  const choices = documents.filter(isDocumentScope);
+  const selected = choices.find(row => String(row.id) === scope);
+  const scopeKey = selected ? JSON.stringify([selected.id, selected.name, selected.version]) : "";
   const [result, setResult] = useState<Result>({ phase: "idle" });
   const current = useRef<AbortController | null>(null);
   const sourceRequest = useRef<AbortController | null>(null);
@@ -130,16 +143,28 @@ export function PassageSearch({ api, workspace }: Pick<Tools, "api"> & { workspa
     };
   }, [api, workspace]);
 
+  // If the current authorized library changes or a chosen item disappears,
+  // never keep results or silently broaden the search.
+  useLayoutEffect(() => {
+    clear();
+  }, [scopeKey]);
+
   async function search() {
     clear();
-    if (!target.trim() || target.length > 120) return;
+    if (!target.trim() || target.length > 120 || (scope && !selected)) return;
     const request = new AbortController();
     current.current = request;
     setResult({ phase: "loading" });
     try {
-      const value: unknown = await api("passage-search", { target }, undefined, request.signal);
+      const value: unknown = await api("passage-search",
+        selected ? { target, id: selected.id } : { target }, undefined, request.signal);
       if (request.signal.aborted || current.current !== request) return;
-      setResult(isMatches(value) ? { phase: "ready", value } : { phase: "error" });
+      if (!isMatches(value) || (selected && !value.matches.every(row =>
+        row.doc === selected.id && row.name === selected.name && row.version === selected.version))) {
+        setResult({ phase: "error" });
+      } else {
+        setResult({ phase: "ready", value });
+      }
     } catch (error) {
       if (request.signal.aborted || current.current !== request) return;
       const status = (error as { status?: number })?.status;
@@ -170,7 +195,19 @@ export function PassageSearch({ api, workspace }: Pick<Tools, "api"> & { workspa
             }}
           />
         </label>
-        <button type="submit" disabled={!target.trim()}>Find passages</button>
+        <label>
+          Search within
+          <select value={scope} onChange={(event) => {
+            clear();
+            setScope(event.target.value);
+          }}>
+            <option value="">All documents</option>
+            {scope && !selected && <option value={scope}>Unavailable document</option>}
+            {choices.map(row => <option key={row.id} value={String(row.id)}>{row.name} · Version {row.version}</option>)}
+          </select>
+        </label>
+        {scope && !selected && <p role="alert">Selected document is no longer available. Choose a search scope.</p>}
+        <button type="submit" disabled={!target.trim() || Boolean(scope && !selected)}>Find passages</button>
       </form>
       {result.phase === "loading" && <p role="status">Searching passages…</p>}
       {result.phase === "denied" && <p role="alert">Passage search is unavailable with your current access.</p>}

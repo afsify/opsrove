@@ -349,7 +349,7 @@ PASSAGE_SEARCH_LIMIT = 20
 PASSAGE_SEARCH_QUERY_LIMIT = 120
 
 
-def passage_search(a, target):
+def passage_search(a, target, doc_id=None):
     a.require("docs", 1)
     query = target.strip()
     check(
@@ -357,10 +357,18 @@ def passage_search(a, target):
         422,
         "Use 1 to 120 printable characters for passage search",
     )
+    where = "where p.org=%s and strpos(lower(p.quote), lower(%s::text)) > 0 "
+    params = (a.o, query)
+    if doc_id is not None:
+        check(type(doc_id) is int and 0 < doc_id < 2**53, 422, "Invalid passage search document")
+        # The same tenant-bound transaction and document permission apply to the
+        # explicit scope. Foreign, deleted and unknown IDs are indistinguishable.
+        one(a.c.execute("select id from documents where org=%s and id=%s", (a.o, doc_id)).fetchone())
+        where += "and p.doc=%s "
+        params += (doc_id,)
     rows = a.c.execute(
-        source + "where p.org=%s and strpos(lower(p.quote), lower(%s::text)) > 0 "
-        "order by p.doc, p.first_line, p.id limit %s",
-        (a.o, query, PASSAGE_SEARCH_LIMIT + 1),
+        source + where + "order by p.doc, p.first_line, p.id limit %s",
+        params + (PASSAGE_SEARCH_LIMIT + 1,),
     ).fetchall()
     return {"matches": rows[:PASSAGE_SEARCH_LIMIT], "truncated": len(rows) > PASSAGE_SEARCH_LIMIT}
 
@@ -368,7 +376,7 @@ def passage_search(a, target):
 def knowledge(a, op, b):
     c, o = a.c, a.o
     if op == "passage-search":
-        return passage_search(a, b.target)
+        return passage_search(a, b.target, b.id if "id" in b.model_fields_set else None)
     if op in ("documents", "document", "remove"):
         a.require("docs", 3 if op == "remove" else 1)
         if op == "documents":

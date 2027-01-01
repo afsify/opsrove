@@ -1,16 +1,16 @@
 """Database-free fictional passage discovery checks for GitHub Actions."""
 
 import unittest
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 from fastapi import HTTPException
 
 from backend.app.modules.knowledge import service
+from backend.app.platform.access import Input
 
 
 def search(access, target):
-    return service.knowledge(access, "passage-search", SimpleNamespace(target=target))
+    return service.knowledge(access, "passage-search", Input(target=target))
 
 
 class PassageSearch(unittest.TestCase):
@@ -28,7 +28,7 @@ class PassageSearch(unittest.TestCase):
             with self.subTest(value=value):
                 access = Mock(o="Fictional Cedar")
                 with self.assertRaises(HTTPException) as failure:
-                    search(access, value)
+                    service.passage_search(access, value)
                 self.assertEqual(failure.exception.status_code, 422)
                 access.c.execute.assert_not_called()
 
@@ -57,3 +57,33 @@ class PassageSearch(unittest.TestCase):
                 self.assertTrue(sql.endswith("order by p.doc, p.first_line, p.id limit %s"))
                 self.assertEqual(params, ("Fictional Delta", "fictional", 21))
                 access.c.execute.assert_called_once()
+
+    def test_explicit_document_scope_requires_current_tenant_document_and_caps_inside_scope(self):
+        access = Mock(o="Fictional Cedar")
+        rows = [{"doc": 7, "passage": n} for n in range(1, 22)]
+        access.c.execute.return_value.fetchone.return_value = {"id": 7}
+        access.c.execute.return_value.fetchall.return_value = rows
+        payload = Input(target="TrAy", id=7)
+        self.assertEqual(service.knowledge(access, "passage-search", payload),
+                         {"matches": rows[:20], "truncated": True})
+        access.require.assert_called_once_with("docs", 1)
+        check_doc, search_doc = access.c.execute.call_args_list
+        self.assertEqual(check_doc.args, ("select id from documents where org=%s and id=%s", (access.o, 7)))
+        sql, params = search_doc.args
+        self.assertIn("and p.doc=%s order by p.doc, p.first_line, p.id limit %s", sql)
+        self.assertEqual(params, (access.o, "TrAy", 7, 21))
+
+    def test_missing_or_foreign_document_does_not_search_other_documents(self):
+        access = Mock(o="Fictional Cedar")
+        access.c.execute.return_value.fetchone.return_value = None
+        with self.assertRaises(HTTPException) as failure:
+            service.knowledge(access, "passage-search", Input(target="tray", id=7))
+        self.assertEqual(failure.exception.status_code, 404)
+        access.c.execute.assert_called_once_with("select id from documents where org=%s and id=%s", (access.o, 7))
+
+    def test_explicit_zero_is_invalid_not_all_documents(self):
+        access = Mock(o="Fictional Cedar")
+        with self.assertRaises(HTTPException) as failure:
+            service.knowledge(access, "passage-search", Input(target="tray", id=0))
+        self.assertEqual(failure.exception.status_code, 422)
+        access.c.execute.assert_not_called()

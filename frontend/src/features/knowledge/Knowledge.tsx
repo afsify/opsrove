@@ -579,6 +579,7 @@ The visitor badge limit is 12 badges.`}</code>
               key={`${levels.module}:${levels.docs}:${passageRevision}`}
               api={api}
               workspace={workspace}
+              documents={rows}
             />
           )}
           {visibleRows.map((r) => (
