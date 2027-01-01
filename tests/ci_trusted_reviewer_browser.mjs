@@ -199,92 +199,134 @@ if (passageMode !== undefined) {
       assert.equal(await capped.last().locator("pre").textContent(), cap + " 20.");
       await page.getByText("Showing the first 20 matches. Refine the search to narrow the list.", { exact: true }).waitFor();
 
-      // Hold an actual first request, edit, complete a newer search, then release
-      // the old route. The application must abort or ignore old data.
+      // Hold only delivery of the actual old native-fetch response. The
+      // previous canceled Playwright route could fail asynchronously as
+      // already handled even after route.fallback returned. Keep every real
+      // HTTP request and its original RequestInit/AbortSignal; never
+      // manufacture a successful response or intercept the newer request.
       tracePhase("LATE_ROUTE_SETUP");
-      const pattern = "**/api/Cedar/passage-search";
-      let releaseOld;
-      const oldGate = new Promise((resolve) => { releaseOld = resolve; });
-      let markOld;
-      const seenOld = new Promise((resolve) => { markOld = resolve; });
-      let finishOld;
-      const handledOld = new Promise((resolve) => { finishOld = resolve; });
-      let oldRequest;
-      let terminalOld;
-      const oldTerminal = new Promise((resolve) => { terminalOld = resolve; });
-      const finished = (request) => {
-        if (request === oldRequest) terminalOld("finished");
-      };
-      const failed = (request) => {
-        if (request === oldRequest) terminalOld("failed");
-      };
-      const bounded = async (promise, label) => {
-        let timer;
-        try {
-          return await Promise.race([
-            promise,
-            new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(label)), 10000); }),
-          ]);
-        } finally {
-          clearTimeout(timer);
+      const pattern = "**/api/Cedar/passage-search"; // used by later error cases
+      const beforeLate = count();
+      await page.evaluate(({ phrase, literalName, literal }) => {
+        const key = "__opsroveStage43LateGate";
+        if (Object.prototype.hasOwnProperty.call(window, key)) throw new Error("Late gate already installed");
+        const nativeFetch = window.fetch;
+        let openGate;
+        const held = new Promise((resolve) => { openGate = resolve; });
+        const probe = {
+          started: false, positive: false, invalid: false, failed: false,
+          signalPresent: false, aborted: false, returned: false,
+          release: () => openGate(),
+          restore: () => {
+            openGate();
+            if (window.fetch !== gatedFetch) throw new Error("Late gate fetch identity changed");
+            window.fetch = nativeFetch;
+            delete window[key];
+          },
+        };
+        function gatedFetch(...args) {
+          const [input, init] = args;
+          let old = false;
+          // This is the specific relative string fetch used by main.tsx. Leave
+          // every other request untouched, even if its body is not JSON.
+          if (!probe.started && input === "/api/Cedar/passage-search" &&
+              init?.method === "POST" && typeof init.body === "string") {
+            try { old = JSON.parse(init.body)?.target === phrase; } catch {}
+          }
+          if (!old) return Reflect.apply(nativeFetch, this, args);
+          probe.started = true;
+          const signal = init.signal;
+          probe.signalPresent = signal instanceof AbortSignal;
+          if (probe.signalPresent) {
+            probe.aborted = signal.aborted;
+            signal.addEventListener("abort", () => { probe.aborted = true; }, { once: true });
+          } else {
+            probe.invalid = true;
+          }
+          return (async () => {
+            try {
+              const response = await Reflect.apply(nativeFetch, this, args);
+              // Verify the genuine server response before delaying delivery.
+              // Read a clone only; the original Response belongs to the app.
+              const value = await response.clone().json();
+              const row = Array.isArray(value?.matches) && value.matches.length === 1
+                ? value.matches[0] : null;
+              probe.positive = response.status === 200 && value?.truncated === false &&
+                row?.name === literalName && row?.quote === literal &&
+                row?.version === 1 && row?.first_line === 2 && row?.last_line === 2;
+              if (!probe.positive) probe.invalid = true;
+              await held;
+              probe.returned = true;
+              return response;
+            } catch (error) {
+              probe.failed = true;
+              throw error;
+            }
+          })();
         }
-      };
-      const holdOld = async (route) => {
-        const request = route.request();
-        if (request.method() === "POST" && request.postDataJSON().target === phrase) {
-          oldRequest = request;
-          markOld();
-          await oldGate;
-          // An aborted fetch may already have disposed of this interception.
-          try { await route.fallback(); } catch {} finally { finishOld(); }
-        } else {
-          await route.fallback();
-        }
-      };
-      page.on("requestfinished", finished);
-      page.on("requestfailed", failed);
-      await page.route(pattern, holdOld);
+        window[key] = probe;
+        window.fetch = gatedFetch;
+      }, { phrase, literalName, literal });
+
       let settled = false;
       try {
         tracePhase("LATE_REQUEST");
         await field.fill(phrase);
         await submit.click();
-        await bounded(seenOld, "Delayed request did not arrive");
+        await page.waitForFunction(() => {
+          const gate = window.__opsroveStage43LateGate;
+          return gate?.positive || gate?.invalid || gate?.failed;
+        });
+        assert.deepEqual(await page.evaluate(() => {
+          const { started, positive, signalPresent, aborted, returned, failed, invalid } =
+            window.__opsroveStage43LateGate;
+          return { started, positive, signalPresent, aborted, returned, failed, invalid };
+        }), {
+          started: true, positive: true, signalPresent: true, aborted: false,
+          returned: false, failed: false, invalid: false,
+        });
+        assert.equal(count(), beforeLate + 1);
         tracePhase("LATE_EDIT");
         await field.fill("no such fictional Stage43 phrase");
         assert.equal(await ready.count(), 0);
+        await page.waitForFunction(() => window.__opsroveStage43LateGate?.aborted === true);
         tracePhase("LATE_NEW_RESULT");
         await submit.click();
         await noMatches.waitFor();
+        assert.equal(count(), beforeLate + 2);
+        assert.equal(await page.evaluate(() => window.__opsroveStage43LateGate.returned), false);
         tracePhase("LATE_RELEASE");
-        releaseOld();
-        await bounded(handledOld, "Delayed route did not release");
+        await page.evaluate(() => window.__opsroveStage43LateGate.release());
         tracePhase("LATE_TERMINAL");
-        const terminal = await bounded(oldTerminal, "Delayed request did not reach a terminal event");
-        assert.ok(terminal === "failed" || terminal === "finished");
-        oldTerminalKind = terminal === "failed" ? "FAILED" : "FINISHED";
+        await page.waitForFunction(() => {
+          const gate = window.__opsroveStage43LateGate;
+          return gate?.returned || gate?.failed;
+        });
+        assert.deepEqual(await page.evaluate(() => {
+          const { positive, aborted, returned, failed } = window.__opsroveStage43LateGate;
+          return { positive, aborted, returned, failed };
+        }), { positive: true, aborted: true, returned: true, failed: false });
+        oldTerminalKind = "FINISHED";
+        // Retain the existing renderer barrier and both stale-result assertions.
+        tracePhase("LATE_SETTLED");
+        try {
+          await page.evaluate(() => new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        } catch (error) {
+          traceError("EVAL", error);
+          throw error;
+        }
+        tracePhase("LATE_ASSERT_STALE_ABSENT");
+        assert.equal(await result.count(), 0);
+        tracePhase("LATE_ASSERT_EMPTY_RETAINED");
+        await noMatches.waitFor();
         settled = true;
       } finally {
-        releaseOld();
+        // Retain the legacy teardown marker for diagnostic continuity; this
+        // restores native fetch and does not call any Playwright route handler.
         if (settled) tracePhase("LATE_UNROUTE");
-        await page.unroute(pattern, holdOld);
-        page.off("requestfinished", finished);
-        page.off("requestfailed", failed);
+        await page.evaluate(() => window.__opsroveStage43LateGate?.restore());
       }
-      // Wait for renderer commit opportunities after the old browser request
-      // actually settles, rather than assuming route handoff means settlement.
-      tracePhase("LATE_SETTLED");
-      try {
-        await page.evaluate(() => new Promise((resolve) =>
-          requestAnimationFrame(() => requestAnimationFrame(resolve))));
-      } catch (error) {
-        traceError("EVAL", error);
-        throw error;
-      }
-      tracePhase("LATE_ASSERT_STALE_ABSENT");
-      assert.equal(await result.count(), 0);
-      tracePhase("LATE_ASSERT_EMPTY_RETAINED");
-      await noMatches.waitFor();
 
       // Error shapes are explicit test-only interceptions, not a substitute for
       // any successful real API case above.
