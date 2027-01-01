@@ -360,6 +360,7 @@ export function Knowledge({
           Use “What is the …?” for an explicit clock time, duration, or count limit.
           Requires document view access.
         </p>
+        <p>For a routine prerequisite, use an explicit source line such as “The room handover prerequisite is completion of the inventory check.” Ask “What is the room handover prerequisite?”</p>
         {level >= 2 && (
           <form
             onSubmit={(e) => {

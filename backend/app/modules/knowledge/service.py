@@ -204,6 +204,27 @@ ESCALATION_WINDOW = re.compile(
 )
 
 
+# A prerequisite is an explicitly named completed routine check/review/count,
+# not a conditional instruction, authorization decision or inferred dependency.
+NARRATIVE_PREREQUISITE = re.compile(
+    r"The ((?i:(?=[a-z0-9 -]{1,61} is )[a-z][a-z0-9]*(?:[ -][a-z0-9]+)* prerequisite))"
+    r" is completion of the ((?i:(?=[a-z0-9 -]{1,48}\.)[a-z][a-z0-9]*(?:[ -][a-z0-9]+)* (?:check|review|count)))\.",
+    re.ASCII,
+)
+PREREQUISITE_EXCLUSION = re.compile(
+    r"\b(?:approval|approved|authori[sz](?:e|ed|ation)|permit|clearance|verification|"
+    r"inspection|certif(?:y|ied|ication)|permission|payment|financial|finance|"
+    r"emergency|incident|mandatory|optional|alternative|before|after|until|when|"
+    r"without|must|should|may|can|pending|partial|failed|incomplete|waived|exempt|"
+    r"skip|skipped|override|either|both|all|any|none|only)\b",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def excluded_prerequisite_context(text):
+    return excluded_form_context(text) or PREREQUISITE_EXCLUSION.search(text)
+
+
 def evidence_parts(quote):
     # A complete deadline or start-time sentence, with its literal field label.
     # Clock range and evidence uniqueness remain the resolver's responsibility.
@@ -239,6 +260,11 @@ def evidence_parts(quote):
     window = ESCALATION_WINDOW.fullmatch(quote)
     if window and not excluded_form_context(window[1]):
         return window[1].lower(), window[2]
+
+    prerequisite = NARRATIVE_PREREQUISITE.fullmatch(quote)
+    if prerequisite and not (excluded_prerequisite_context(prerequisite[1])
+                             or excluded_prerequisite_context(prerequisite[2])):
+        return prerequisite[1].lower(), prerequisite[2]
 
     # Allow one list marker with ordinary spacing before a complete bold label.
     # Only the parsing copy changes. Citations use the original quote.
@@ -287,6 +313,10 @@ def supported_passage(field, rows):
         return None if excluded_form_context(row["section"]) else row
     if ESCALATION_WINDOW.fullmatch(row["quote"]):
         return None if excluded_form_context(row["section"]) else row
+    if NARRATIVE_PREREQUISITE.fullmatch(row["quote"]):
+        return None if excluded_prerequisite_context(row["section"]) else row
+    if field.endswith(" prerequisite"):
+        return None
     if not re.fullmatch(
         r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?: IST)?\.?"
         r"|(?:0?[1-9]|1[0-2]):[0-5][0-9] (?i:am|pm)\.?"
