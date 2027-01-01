@@ -665,14 +665,34 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                     "NO_SIDE_EFFECT_REQUESTS", "ROUTE_ALLOWLIST",
                 }
                 last = "NO_MARKER"
+                categories = {
+                    b"TARGET_CLOSED", b"CONTEXT_DESTROYED", b"REFERENCE_ERROR",
+                    b"TYPE_ERROR", b"TIMEOUT", b"ASSERTION", b"PROTOCOL_ERROR",
+                    b"ROUTE_ERROR", b"OTHER",
+                }
+                origins = (b"EVAL", b"UNCAUGHT", b"REJECTION")
+                terminals = {b"UNKNOWN", b"FAILED", b"FINISHED"}
+                errors = {}
                 for line in (failure.stdout or b"").splitlines():
                     if line.startswith(b"OPSROVE_STAGE43_PHASE:"):
                         value = line[len(b"OPSROVE_STAGE43_PHASE:"):].decode("ascii", errors="replace")
                         if value in allowed:
                             last = value
+                    elif line.startswith(b"OPSROVE_STAGE43_ERROR:"):
+                        parts = line[len(b"OPSROVE_STAGE43_ERROR:"):].split(b":")
+                        if (len(parts) == 3 and parts[0] in origins and
+                                parts[1] in categories and parts[2] in terminals):
+                            errors[parts[0]] = (parts[1], parts[2])
                 # Fixed allowlisted markers only; never emit child output, error
                 # messages, stack traces, browser credentials or fixture data.
                 print(f"Stage 43 browser diagnostic: mode={passage_mode} phase={last}", flush=True)
+                for origin in origins:
+                    if origin in errors:
+                        category, terminal = errors[origin]
+                        print("Stage 43 browser error class: mode={} origin={} category={} old={}".format(
+                            passage_mode, origin.decode("ascii"), category.decode("ascii"),
+                            terminal.decode("ascii"),
+                        ), flush=True)
             raise
     if passage_mode is None:
         print("Stage 37 CI: trusted Chromium reviewer navigation, exact citation, CSRF and tenant denial", flush=True)

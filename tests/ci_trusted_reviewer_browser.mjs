@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, symlinkSync } from "node:fs";
+import { mkdirSync, readFileSync, symlinkSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 
@@ -10,6 +10,46 @@ assert.ok(passageMode === undefined || ["owner", "docs-only"].includes(passageMo
 function tracePhase(label) {
   if (passageMode !== undefined) process.stdout.write(`OPSROVE_STAGE43_PHASE:${label}\n`);
 }
+let oldTerminalKind = "UNKNOWN";
+
+function traceError(origin, error) {
+  // Classify internally; do not forward messages, stacks, or page data.
+  try {
+    const name = typeof error?.name === "string" ? error.name : "";
+    const message = typeof error?.message === "string" ? error.message : "";
+    let category = "OTHER";
+    if (name === "TargetClosedError" ||
+        /target (?:page, context or browser has been closed|closed)|page has been closed|browser has been closed/i.test(message)) {
+      category = "TARGET_CLOSED";
+    } else if (/execution context (?:was destroyed|not found)|cannot find context|context destroyed/i.test(message)) {
+      category = "CONTEXT_DESTROYED";
+    } else if (name === "ReferenceError" || /\bReferenceError:/.test(message)) {
+      category = "REFERENCE_ERROR";
+    } else if (name === "TypeError" || /\bTypeError:/.test(message)) {
+      category = "TYPE_ERROR";
+    } else if (name === "TimeoutError" || /\bTimeoutError:/.test(message)) {
+      category = "TIMEOUT";
+    } else if (name === "AssertionError") {
+      category = "ASSERTION";
+    } else if (/protocol error/i.test(message)) {
+      category = "PROTOCOL_ERROR";
+    } else if (/route (?:is already handled|already handled)|request (?:is already handled|already handled)/i.test(message)) {
+      category = "ROUTE_ERROR";
+    }
+    // A synchronous write keeps the fixed classification observable before a
+    // fatal asynchronous rejection; no exception is swallowed by the monitor.
+    writeSync(1, `OPSROVE_STAGE43_ERROR:${origin}:${category}:${oldTerminalKind}\n`);
+  } catch {
+    // A diagnostic failure must never change the original exception behavior.
+  }
+}
+
+if (passageMode !== undefined) {
+  process.on("uncaughtExceptionMonitor", (error, origin) => {
+    traceError(origin === "unhandledRejection" ? "REJECTION" : "UNCAUGHT", error);
+  });
+}
+
 const host = "preview.opsrove.test";
 const origin = `https://${host}`;
 assert.ok(Number.isInteger(port) && port > 1024 && port <= 65535);
@@ -222,6 +262,7 @@ if (passageMode !== undefined) {
         tracePhase("LATE_TERMINAL");
         const terminal = await bounded(oldTerminal, "Delayed request did not reach a terminal event");
         assert.ok(terminal === "failed" || terminal === "finished");
+        oldTerminalKind = terminal === "failed" ? "FAILED" : "FINISHED";
         settled = true;
       } finally {
         releaseOld();
@@ -233,8 +274,13 @@ if (passageMode !== undefined) {
       // Wait for renderer commit opportunities after the old browser request
       // actually settles, rather than assuming route handoff means settlement.
       tracePhase("LATE_SETTLED");
-      await page.evaluate(() => new Promise((resolve) =>
-        requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      try {
+        await page.evaluate(() => new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      } catch (error) {
+        traceError("EVAL", error);
+        throw error;
+      }
       tracePhase("LATE_ASSERT_STALE_ABSENT");
       assert.equal(await result.count(), 0);
       tracePhase("LATE_ASSERT_EMPTY_RETAINED");
