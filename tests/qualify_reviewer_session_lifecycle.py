@@ -2,9 +2,14 @@
 from http.cookies import SimpleCookie
 from secrets import token_urlsafe
 
+from psycopg.errors import InsufficientPrivilege
 
-def check_reviewer_session_lifecycle(get, post, caller, original, password, main, auth):
+
+def check_reviewer_session_lifecycle(get, post, caller, original, password, main, auth, fixture_admin):
     """Use only the existing disposable Mira account; no user/role creation."""
+    assert fixture_admin.execute("select current_database() as db,current_user as role,current_schema() as schema").fetchone() == {
+        "db": "opsrove_verify", "role": "opsrove_schema_admin", "schema": "opsrove_app",
+    }
     state_calls = 0
 
     def state(headers, expected=200):
@@ -130,11 +135,26 @@ def check_reviewer_session_lifecycle(get, post, caller, original, password, main
         # policy. Its old cookie and CSRF must fail every later request.
         third_token, third = signin()
         assert len({first_token, second_token, third_token}) == 3
-        with main.connect() as runtime:
-            assert runtime.execute(
-                "update sessions set expires=clock_timestamp()-interval '1 second' where person=%s and token_hash=%s",
-                ("Mira", auth.digest(third_token)),
-            ).rowcount == 1
+        expiry = "update sessions set expires=clock_timestamp()-interval '1 second' where person=%s and token_hash=%s"
+        identity = ("Mira", auth.digest(third_token))
+        # 003_runtime_grants permits INSERT(expires), UPDATE(revoked) only.
+        # Explicitly prove runtime cannot rewrite expiry, then use the already
+        # open, attested disposable migration-owner fixture connection.
+        try:
+            with main.connect() as runtime:
+                assert runtime.execute(
+                    "select has_column_privilege(current_user,'sessions','expires','UPDATE') as allowed",
+                ).fetchone() == {"allowed": False}
+                runtime.execute(expiry, identity)
+        except InsufficientPrivilege:
+            pass
+        else:
+            raise AssertionError("Runtime unexpectedly rewrote a session expiry")
+        print("Stage 51 fixture: runtime expiry mutation denied", flush=True)
+        with fixture_admin.transaction():
+            assert fixture_admin.execute(expiry, identity).rowcount == 1
+        fixture_admin.commit()
+        print("Stage 51 fixture: attested synthetic migration-owner expiry committed", flush=True)
         session(third, 401)
         state(third, 401)
         session(second)

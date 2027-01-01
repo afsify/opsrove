@@ -1232,7 +1232,7 @@ def check_literal_recovery_browser(port, ca, reviewer, password, citation, main)
     print("Stage 50 CI: unsupported question recovery, explicit blank focused literal search, scoped exact source, restored abstention without re-ask, audit and no answer/action side effects passed", flush=True)
 
 
-def check_direct_tls(env, synthetic_password):
+def check_direct_tls(env, synthetic_password, fixture_admin=None):
     from backend.app import main
 
     assert env["OPS_APP_ORIGIN"] == ORIGIN and env["OPS_DB_SSLMODE"] == "verify-full"
@@ -1379,7 +1379,8 @@ def check_direct_tls(env, synthetic_password):
                 def get(path, headers):
                     return request(port, trust, "GET", path, headers)
 
-                check_reviewer_session_lifecycle(get, post, caller, authorized, synthetic_password, main, auth)
+                assert fixture_admin is not None
+                check_reviewer_session_lifecycle(get, post, caller, authorized, synthetic_password, main, auth, fixture_admin)
         finally:
             if process.poll() is None:
                 process.terminate()

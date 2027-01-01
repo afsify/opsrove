@@ -159,5 +159,5 @@ def check_hosted(admin, port, ca, wrong_ca, password):
             assert runtime.execute("select count(*) n from documents").fetchone() == {"n": 0}
         from ci_reviewer_gateway_checks import check_direct_tls
 
-        check_direct_tls(env, synthetic)
+        check_direct_tls(env, synthetic, fixture_admin=admin)
     print("Hosted startup, real PostgreSQL TLS and HTTPS ASGI checks passed", flush=True)
