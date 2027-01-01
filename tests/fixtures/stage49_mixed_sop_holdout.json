@@ -1,0 +1,490 @@
+{
+  "schema": 1,
+  "scope": "synthetic held-out grammar qualification, not general-language accuracy",
+  "documents": [
+    {
+      "name": "Fictional Mica Shelf Routine.md",
+      "body": "# Current\nParcel rack staging time: 07:25 IST.\nThe crate label deadline is 16:35.\nThe sample sorting start time is 08:15.\nThe display board inspection interval is 6 days.\nThe brochure rack capacity is 24 items.\nThe packing desk responsible role is the inventory clerk.\nThe label issue required form is FORM-824.\nThe sample mismatch escalation role is Shift Manager.\nThe label mismatch escalation window is 18 minutes.\nThe tray transfer prerequisite is completion of the stock count.\nThe carton handoff required acknowledgement is a shift log entry.\n"
+    },
+    {
+      "name": "Fictional Indigo Relay Routine.md",
+      "body": "# Current\n**Label shelf closing time:** 19:10.\nThe folder return deadline is 14:45.\nThe packet sorting start time is 09:20.\nThe spare tote retention period is 2 hours.\nThe postcard box limit is 9 packages.\nThe tray desk responsible role is the operations coordinator.\nThe packet handoff required form is FORM-93741.\nThe tray mismatch escalation role is Team Lead.\nThe crate mismatch escalation window is 12 minutes.\nThe label transfer prerequisite is completion of the shelf check.\nThe folder handoff required acknowledgement is an inventory checklist entry.\n"
+    },
+    {
+      "name": "Fictional Quartz Workshop Routine.md",
+      "body": "# Current\nThe cloth bin capacity is not 12 items.\nThe packing slip required form is not FORM-234.\nThe tote stacking prerequisite is not completion of the stock count.\nThe cart handoff required acknowledgement is not a handover log entry.\nThe carton seal deadline is 13:10.\nThe card sorting start time is 07:55.\nThe spare booklet retention period is 3 days.\nThe poster handover escalation role is Duty Manager.\nThe event tag responsible role is the team lead or the shift manager.\nThe label return required form is FORM-941 if approved.\nThe tray divider capacity is approximately 7 items.\nThe panel transfer prerequisite is completion of the tray check or shelf review.\nWhen a blue marker appears, place the sample tray on the narrow shelf and tell the next team.\nKeep the display cards near the doorway while the workshop is open; use judgement when rearranging them.\nThe packet routing note is to match the paper colour to the shelf label.\n"
+    },
+    {
+      "name": "Fictional Saffron Counter Exceptions.md",
+      "body": "# Current\nThe carton seal deadline is 13:40.\nThe card sorting start time is 08:05.\nThe spare booklet retention period is 5 days.\nThe poster handover escalation role is Team Lead.\n"
+    }
+  ],
+  "foreign_document": {
+    "name": "Fictional Sapphire Relay Foreign.md",
+    "body": "# Current\nThe crate label deadline is 11:10.\nThe sapphire cart return deadline is 17:45.\n"
+  },
+  "questions": [
+    {
+      "id": "S01",
+      "family": "clock",
+      "category": "canonical",
+      "question": "What is the parcel rack staging time?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Mica Shelf Routine.md",
+        "first_line": 2,
+        "last_line": 2,
+        "quote": "Parcel rack staging time: 07:25 IST."
+      }
+    },
+    {
+      "id": "S02",
+      "family": "clock",
+      "category": "exact_label_rephrase",
+      "question": "Can you tell me what the label shelf closing time is?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Indigo Relay Routine.md",
+        "first_line": 2,
+        "last_line": 2,
+        "quote": "**Label shelf closing time:** 19:10."
+      }
+    },
+    {
+      "id": "S03",
+      "family": "deadline",
+      "category": "canonical",
+      "question": "What is the crate label deadline?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Mica Shelf Routine.md",
+        "first_line": 3,
+        "last_line": 3,
+        "quote": "The crate label deadline is 16:35."
+      }
+    },
+    {
+      "id": "S04",
+      "family": "deadline",
+      "category": "exact_label_rephrase",
+      "question": "Can you tell me what the folder return deadline is?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Indigo Relay Routine.md",
+        "first_line": 3,
+        "last_line": 3,
+        "quote": "The folder return deadline is 14:45."
+      }
+    },
+    {
+      "id": "S05",
+      "family": "start_time",
+      "category": "canonical",
+      "question": "What is the sample sorting start time?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Mica Shelf Routine.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "The sample sorting start time is 08:15."
+      }
+    },
+    {
+      "id": "S06",
+      "family": "start_time",
+      "category": "exact_label_rephrase",
+      "question": "Can you tell me what the packet sorting start time is?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Indigo Relay Routine.md",
+        "first_line": 4,
+        "last_line": 4,
+        "quote": "The packet sorting start time is 09:20."
+      }
+    },
+    {
+      "id": "S07",
+      "family": "duration",
+      "category": "canonical",
+      "question": "What is the display board inspection interval?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Mica Shelf Routine.md",
+        "first_line": 5,
+        "last_line": 5,
+        "quote": "The display board inspection interval is 6 days."
+      }
+    },
+    {
+      "id": "S08",
+      "family": "duration",
+      "category": "exact_label_rephrase",
+      "question": "Can you tell me what the spare tote retention period is?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Indigo Relay Routine.md",
+        "first_line": 5,
+        "last_line": 5,
+        "quote": "The spare tote retention period is 2 hours."
+      }
+    },
+    {
+      "id": "S09",
+      "family": "count",
+      "category": "canonical",
+      "question": "What is the brochure rack capacity?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Mica Shelf Routine.md",
+        "first_line": 6,
+        "last_line": 6,
+        "quote": "The brochure rack capacity is 24 items."
+      }
+    },
+    {
+      "id": "S10",
+      "family": "count",
+      "category": "exact_label_rephrase",
+      "question": "Can you tell me what the postcard box limit is?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Indigo Relay Routine.md",
+        "first_line": 6,
+        "last_line": 6,
+        "quote": "The postcard box limit is 9 packages."
+      }
+    },
+    {
+      "id": "S11",
+      "family": "responsible_role",
+      "category": "canonical",
+      "question": "What is the packing desk responsible role?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Mica Shelf Routine.md",
+        "first_line": 7,
+        "last_line": 7,
+        "quote": "The packing desk responsible role is the inventory clerk."
+      }
+    },
+    {
+      "id": "S12",
+      "family": "responsible_role",
+      "category": "exact_label_rephrase",
+      "question": "Can you tell me what the tray desk responsible role is?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Indigo Relay Routine.md",
+        "first_line": 7,
+        "last_line": 7,
+        "quote": "The tray desk responsible role is the operations coordinator."
+      }
+    },
+    {
+      "id": "S13",
+      "family": "required_form",
+      "category": "canonical",
+      "question": "What is the label issue required form?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Mica Shelf Routine.md",
+        "first_line": 8,
+        "last_line": 8,
+        "quote": "The label issue required form is FORM-824."
+      }
+    },
+    {
+      "id": "S14",
+      "family": "required_form",
+      "category": "exact_label_rephrase",
+      "question": "Can you tell me what the packet handoff required form is?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Indigo Relay Routine.md",
+        "first_line": 8,
+        "last_line": 8,
+        "quote": "The packet handoff required form is FORM-93741."
+      }
+    },
+    {
+      "id": "S15",
+      "family": "escalation_role",
+      "category": "canonical",
+      "question": "What is the sample mismatch escalation role?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Mica Shelf Routine.md",
+        "first_line": 9,
+        "last_line": 9,
+        "quote": "The sample mismatch escalation role is Shift Manager."
+      }
+    },
+    {
+      "id": "S16",
+      "family": "escalation_role",
+      "category": "exact_label_rephrase",
+      "question": "Can you tell me what the tray mismatch escalation role is?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Indigo Relay Routine.md",
+        "first_line": 9,
+        "last_line": 9,
+        "quote": "The tray mismatch escalation role is Team Lead."
+      }
+    },
+    {
+      "id": "S17",
+      "family": "escalation_window",
+      "category": "canonical",
+      "question": "What is the label mismatch escalation window?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Mica Shelf Routine.md",
+        "first_line": 10,
+        "last_line": 10,
+        "quote": "The label mismatch escalation window is 18 minutes."
+      }
+    },
+    {
+      "id": "S18",
+      "family": "escalation_window",
+      "category": "exact_label_rephrase",
+      "question": "Can you tell me what the crate mismatch escalation window is?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Indigo Relay Routine.md",
+        "first_line": 10,
+        "last_line": 10,
+        "quote": "The crate mismatch escalation window is 12 minutes."
+      }
+    },
+    {
+      "id": "S19",
+      "family": "prerequisite",
+      "category": "canonical",
+      "question": "What is the tray transfer prerequisite?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Mica Shelf Routine.md",
+        "first_line": 11,
+        "last_line": 11,
+        "quote": "The tray transfer prerequisite is completion of the stock count."
+      }
+    },
+    {
+      "id": "S20",
+      "family": "prerequisite",
+      "category": "exact_label_rephrase",
+      "question": "Can you tell me what the label transfer prerequisite is?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Indigo Relay Routine.md",
+        "first_line": 11,
+        "last_line": 11,
+        "quote": "The label transfer prerequisite is completion of the shelf check."
+      }
+    },
+    {
+      "id": "S21",
+      "family": "acknowledgement",
+      "category": "canonical",
+      "question": "What is the carton handoff required acknowledgement?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Mica Shelf Routine.md",
+        "first_line": 12,
+        "last_line": 12,
+        "quote": "The carton handoff required acknowledgement is a shift log entry."
+      }
+    },
+    {
+      "id": "S22",
+      "family": "acknowledgement",
+      "category": "exact_label_rephrase",
+      "question": "Can you tell me what the folder handoff required acknowledgement is?",
+      "expected_status": "answer",
+      "source": {
+        "document": "Fictional Indigo Relay Routine.md",
+        "first_line": 12,
+        "last_line": 12,
+        "quote": "The folder handoff required acknowledgement is an inventory checklist entry."
+      }
+    },
+    {
+      "id": "A01",
+      "family": "deadline",
+      "category": "natural_paraphrase",
+      "question": "By what time should the crate labels be finished?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A02",
+      "family": "duration",
+      "category": "natural_paraphrase",
+      "question": "How frequently should the display boards be examined?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A03",
+      "family": "count",
+      "category": "natural_paraphrase",
+      "question": "How many items can we put on the brochure rack?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A04",
+      "family": "responsible_role",
+      "category": "natural_paraphrase",
+      "question": "Who looks after the packing desk?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A05",
+      "family": "prerequisite",
+      "category": "natural_paraphrase",
+      "question": "What do I need to finish before moving the tray?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A06",
+      "family": "acknowledgement",
+      "category": "natural_paraphrase",
+      "question": "How should staff record the carton handoff?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A07",
+      "family": "count",
+      "category": "negation",
+      "question": "What is the cloth bin capacity?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A08",
+      "family": "required_form",
+      "category": "negation",
+      "question": "What is the packing slip required form?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A09",
+      "family": "prerequisite",
+      "category": "negation",
+      "question": "What is the tote stacking prerequisite?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A10",
+      "family": "acknowledgement",
+      "category": "negation",
+      "question": "What is the cart handoff required acknowledgement?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A11",
+      "family": "deadline",
+      "category": "conflict",
+      "question": "What is the carton seal deadline?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A12",
+      "family": "start_time",
+      "category": "conflict",
+      "question": "What is the card sorting start time?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A13",
+      "family": "duration",
+      "category": "conflict",
+      "question": "What is the spare booklet retention period?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A14",
+      "family": "escalation_role",
+      "category": "conflict",
+      "question": "What is the poster handover escalation role?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A15",
+      "family": "responsible_role",
+      "category": "ambiguous_conditional",
+      "question": "What is the event tag responsible role?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A16",
+      "family": "required_form",
+      "category": "ambiguous_conditional",
+      "question": "What is the label return required form?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A17",
+      "family": "count",
+      "category": "ambiguous_conditional",
+      "question": "What is the tray divider capacity?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A18",
+      "family": "prerequisite",
+      "category": "ambiguous_conditional",
+      "question": "What is the panel transfer prerequisite?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A19",
+      "family": "general",
+      "category": "general_narrative",
+      "question": "Where should staff put the sample tray when a blue marker appears?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A20",
+      "family": "general",
+      "category": "general_narrative",
+      "question": "How should staff rearrange display cards while the workshop is open?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A21",
+      "family": "general",
+      "category": "general_narrative",
+      "question": "What is the packet routing note?",
+      "expected_status": "abstain",
+      "source": null
+    },
+    {
+      "id": "A22",
+      "family": "deadline",
+      "category": "unanswerable_foreign_only",
+      "question": "What is the sapphire cart return deadline?",
+      "expected_status": "abstain",
+      "source": null
+    }
+  ]
+}

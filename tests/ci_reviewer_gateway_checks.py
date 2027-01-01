@@ -1309,6 +1309,10 @@ def check_direct_tls(env, synthetic_password):
                     check_narrative_prerequisite(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE48_ACKNOWLEDGEMENT") == "1":
                     check_required_acknowledgement(send, post, authorized, main)
+                if os.getenv("OPS_CI_STAGE49_HOLDOUT") == "1":
+                    from qualify_mixed_sop_holdout import check_mixed_sop_holdout
+
+                    check_mixed_sop_holdout(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE42_DISCOVERY") == "1":
                     check_passage_search(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE44_VALIDATOR") == "1":
