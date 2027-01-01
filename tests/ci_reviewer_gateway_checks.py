@@ -570,6 +570,151 @@ def check_narrative_prerequisite(send, post, authorized, main):
     print("Stage 47 CI: explicit completed routine prerequisite, exact source and citation, tenant/role/CSRF denial, conflict/negation abstention and audit passed", flush=True)
 
 
+def check_required_acknowledgement(send, post, authorized, main):
+    name = "Fictional Room Handover Acknowledgement.md"
+    field = "room handover required acknowledgement"
+    question = f"What is the {field}?"
+    quote = f"The {field} is a handover log entry."
+    conflict = f"The {field} is a shift log entry."
+    docs = []
+    foreign = None
+    key = ("Cedar", "Mira")
+    calls = {"ask": 0, "citation": 0}
+
+    def upload(filename, text, section="Current"):
+        status, _, body = send(
+            "POST", f"/api/Cedar/upload?name={filename.replace(' ', '%20')}",
+            authorized | {"Content-Type": "application/octet-stream"},
+            f"# {section}\n{text}\n".encode(),
+        )
+        assert status == 200
+        doc = json.loads(body)["id"]
+        docs.append(doc)
+        return doc
+
+    def invoke(op, payload):
+        status, _, body = post(f"/api/Cedar/{op}", payload, authorized)
+        assert status == 200
+        if op in calls:
+            calls[op] += 1
+        return json.loads(body)
+
+    def remove(doc):
+        assert post("/api/Cedar/remove", {"id": doc}, authorized)[0] == 200
+        docs.remove(doc)
+
+    def snapshot():
+        with main.connect() as runtime:
+            runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
+            counts = tuple(runtime.execute(f"select count(*) n from {table}").fetchone()["n"]
+                           for table in ("citations", "actions"))
+            operations = ["ask", "citation", "suggestions"]
+            usage = {row["operation"]: row["total"] for row in runtime.execute(
+                "select operation,total from usage where org=%s and operation=any(%s)",
+                ("Cedar", operations),
+            ).fetchall()}
+            audit = {row["operation"]: row["n"] for row in runtime.execute(
+                "select operation,count(*) n from audit where org=%s and actor=%s and operation=any(%s) group by operation",
+                ("Cedar", "Mira", operations),
+            ).fetchall()}
+            return counts, usage, audit
+
+    def abstain(doc=None, requested=question):
+        before = snapshot()[0]
+        if doc is not None:
+            assert invoke("suggestions", {"id": doc}) == []
+        assert invoke("ask", {"question": requested}) == {
+            "answer": None, "reason": "No single explicit fact supports this question.",
+        }
+        assert snapshot()[0] == before
+
+    def grant(area, level):
+        with main.connect() as runtime:
+            assert runtime.execute(
+                "update permissions set level=%s where org=%s and person=%s and module='knowledge' and area=%s",
+                (level, *key, area),
+            ).rowcount == 1
+
+    before = snapshot()
+    original_grants = None
+    try:
+        with main.connect() as runtime:
+            runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Delta",))
+            foreign = runtime.execute(
+                "insert into documents(org,name,body) values(%s,%s,%s) returning id",
+                ("Delta", "Fictional Foreign Acknowledgement.md", "# Current\n" + conflict + "\n"),
+            ).fetchone()["id"]
+            runtime.execute(
+                "insert into passages(org,doc,section,first_line,last_line,quote) values(%s,%s,%s,%s,%s,%s)",
+                ("Delta", foreign, "Current", 2, 2, conflict),
+            )
+        abstain()
+        doc = upload(name, quote)
+        assert invoke("suggestions", {"id": doc}) == [question]
+        answer = invoke("ask", {"question": question})
+        citation = answer["citation"]
+        assert answer["answer"] == f"{quote} [{citation}]"
+        evidence = invoke("citation", {"id": citation, "include_context": True})
+        assert (evidence["doc"], evidence["name"], evidence["quote"], evidence["first_line"],
+                evidence["last_line"], evidence["version"]) == (doc, name, quote, 2, 2, 1)
+        assert {"line": 2, "text": quote} in evidence["context"]
+        assert snapshot()[0] == (before[0][0] + 1, before[0][1])
+        assert post("/api/Cedar/suggestions", {"id": foreign}, authorized)[0] == 404
+        for op, payload in (
+            ("ask", {"question": question}), ("suggestions", {"id": doc}),
+            ("citation", {"id": citation}),
+        ):
+            assert post(f"/api/Delta/{op}", payload, authorized)[0] == 403
+            no_csrf = {k: v for k, v in authorized.items() if k.lower() != "x-csrf-token"}
+            assert post(f"/api/Cedar/{op}", payload, no_csrf)[0] == 403
+
+        with main.connect() as runtime:
+            original_grants = dict((row["area"], row["level"]) for row in runtime.execute(
+                "select area,level from permissions where org=%s and person=%s and module='knowledge' and area in ('qa','docs')", key,
+            ).fetchall())
+        assert original_grants == {"qa": 3, "docs": 3}
+        for area in ("qa", "docs"):
+            grant(area, 0)
+            for op, payload in (("ask", {"question": question}), ("suggestions", {"id": doc})):
+                assert post(f"/api/Cedar/{op}", payload, authorized)[0] == 403
+            grant(area, original_grants[area])
+
+        for number, other in enumerate((quote, conflict, f"The {field} is not a handover log entry."), 1):
+            competitor = upload(f"Fictional Acknowledgement Conflict {number}.md", other)
+            abstain(doc)
+            remove(competitor)
+        abstain(requested="Has room handover been acknowledged?")
+        remove(doc)
+        for number, (line, section) in enumerate((
+            (quote, "Draft"), (quote, "Exceptions"), (quote, "Security"),
+            (f"The {field} is a handover log entry if needed.", "Current"),
+            (f"The {field} is a signed approval.", "Current"),
+            (f"The {field} is a handover log entry or a shift log entry.", "Current"),
+            (f"{field}: a handover log entry", "Current"),
+        ), 1):
+            unsupported = upload(f"Fictional Unsupported Acknowledgement {number}.md", line, section)
+            abstain(unsupported)
+            remove(unsupported)
+        after = snapshot()
+        assert after[0] == before[0], "Acknowledgement qualification left citation/action rows"
+        for op in ("ask", "citation", "suggestions"):
+            expected = calls.get(op, 0)
+            assert after[1].get(op, 0) == before[1].get(op, 0) + expected
+            assert after[2].get(op, 0) == before[2].get(op, 0) + expected
+    finally:
+        if original_grants is not None:
+            for area, level in original_grants.items():
+                grant(area, level)
+        for doc in reversed(docs[:]):
+            remove(doc)
+        if foreign is not None:
+            with main.connect() as runtime:
+                runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Delta",))
+                assert runtime.execute("delete from documents where org=%s and id=%s",
+                                       ("Delta", foreign)).rowcount == 1
+    print("Stage 48 CI: explicit required acknowledgement record, exact source and citation, tenant/role/CSRF denial, conflict/negation abstention and audit passed", flush=True)
+
+
 def check_passage_search(send, post, authorized, main):
     """Exercise the separate literal discovery API over real HTTPS and PostgreSQL."""
     op = "passage-search"
@@ -1162,6 +1307,8 @@ def check_direct_tls(env, synthetic_password):
                     check_escalation_fields(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE47_PREREQUISITE") == "1":
                     check_narrative_prerequisite(send, post, authorized, main)
+                if os.getenv("OPS_CI_STAGE48_ACKNOWLEDGEMENT") == "1":
+                    check_required_acknowledgement(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE42_DISCOVERY") == "1":
                     check_passage_search(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE44_VALIDATOR") == "1":

@@ -225,6 +225,26 @@ def excluded_prerequisite_context(text):
     return excluded_form_context(text) or PREREQUISITE_EXCLUSION.search(text)
 
 
+# A required acknowledgement names an explicit routine record entry. It is
+# neither an approval role nor proof that acknowledgement has taken place.
+REQUIRED_ACKNOWLEDGEMENT = re.compile(
+    r"The ((?i:(?=[a-z0-9 -]{1,61} is )[a-z][a-z0-9]*(?:[ -][a-z0-9]+)* required acknowledgement))"
+    r" is ((?i:a handover log entry|a shift log entry|an inventory checklist entry"
+    r"|a delivery checklist entry))\.",
+    re.ASCII,
+)
+ACKNOWLEDGEMENT_EXCLUSION = re.compile(
+    r"\b(?:sign(?:ature|ed|ing)?|signature[s]?|signoff|signed-off|"
+    r"attest(?:ation|ed)?|receipt|acceptance|approval|acknowledged|employee|customer|"
+    r"contract|invoice|tax|insurance|bank|audit|regulatory|consent|identity)\b",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def excluded_acknowledgement_context(text):
+    return excluded_prerequisite_context(text) or ACKNOWLEDGEMENT_EXCLUSION.search(text)
+
+
 def evidence_parts(quote):
     # A complete deadline or start-time sentence, with its literal field label.
     # Clock range and evidence uniqueness remain the resolver's responsibility.
@@ -265,6 +285,10 @@ def evidence_parts(quote):
     if prerequisite and not (excluded_prerequisite_context(prerequisite[1])
                              or excluded_prerequisite_context(prerequisite[2])):
         return prerequisite[1].lower(), prerequisite[2]
+
+    acknowledgement = REQUIRED_ACKNOWLEDGEMENT.fullmatch(quote)
+    if acknowledgement and not excluded_acknowledgement_context(acknowledgement[1]):
+        return acknowledgement[1].lower(), acknowledgement[2]
 
     # Allow one list marker with ordinary spacing before a complete bold label.
     # Only the parsing copy changes. Citations use the original quote.
@@ -315,7 +339,9 @@ def supported_passage(field, rows):
         return None if excluded_form_context(row["section"]) else row
     if NARRATIVE_PREREQUISITE.fullmatch(row["quote"]):
         return None if excluded_prerequisite_context(row["section"]) else row
-    if field.endswith(" prerequisite"):
+    if REQUIRED_ACKNOWLEDGEMENT.fullmatch(row["quote"]):
+        return None if excluded_acknowledgement_context(row["section"]) else row
+    if field.endswith((" prerequisite", " required acknowledgement")):
         return None
     if not re.fullmatch(
         r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?: IST)?\.?"

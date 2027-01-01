@@ -361,6 +361,7 @@ export function Knowledge({
           Requires document view access.
         </p>
         <p>For a routine prerequisite, use an explicit source line such as “The room handover prerequisite is completion of the inventory check.” Ask “What is the room handover prerequisite?”</p>
+        <p>For a routine acknowledgement record, a source may state “The room handover required acknowledgement is a handover log entry.” Ask “What is the room handover required acknowledgement?” This does not verify that anyone acknowledged the handover.</p>
         {level >= 2 && (
           <form
             onSubmit={(e) => {
