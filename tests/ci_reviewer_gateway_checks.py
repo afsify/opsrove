@@ -575,6 +575,103 @@ def check_passage_search(send, post, authorized, main):
           flush=True)
 
 
+def check_passage_source_validation(send, post, authorized, main):
+    """Qualify the pure validator against genuine authenticated document responses."""
+    name = "Fictional Source44.md"
+    target = "Source44 tray"
+    first_quote = "  Verify Source44 tray. "
+    replacement_quote = "  Verify Source44 tray differently. "
+    docs = []
+
+    def upload(quote):
+        content = "# Current\r\n" + quote + "\r\n"
+        status, _, body = send(
+            "POST", "/api/Cedar/upload?name=Fictional%20Source44.md",
+            authorized | {"Content-Type": "application/octet-stream"},
+            content.encode(),
+        )
+        assert status == 200, "Source44 fixture upload failed"
+        document = json.loads(body)["id"]
+        docs.append(document)
+        return document
+
+    def invoke(op, payload):
+        return post(f"/api/Cedar/{op}", payload, authorized)
+
+    def remove(document):
+        assert invoke("remove", {"id": document})[0] == 200
+        docs.remove(document)
+
+    def match(document, quote):
+        status, _, body = invoke("passage-search", {"target": target})
+        assert status == 200
+        result = json.loads(body)
+        assert result["truncated"] is False and len(result["matches"]) == 1
+        row = result["matches"][0]
+        assert (row["doc"], row["name"], row["version"], row["first_line"],
+                row["last_line"], row["quote"]) == (document, name, 1, 2, 2, quote)
+        return row
+
+    def read_document(document, quote):
+        status, _, body = invoke("document", {"id": document})
+        assert status == 200
+        result = json.loads(body)
+        assert (result["org"], result["id"], result["name"], result["version"],
+                result["body"]) == ("Cedar", document, name, 1, "# Current\r\n" + quote + "\r\n")
+        return result
+
+    def counts():
+        with main.connect() as runtime:
+            runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
+            return tuple(runtime.execute(f"select count(*) n from {table}").fetchone()["n"]
+                         for table in ("citations", "actions"))
+
+    before = counts()
+    try:
+        first = upload(first_quote)
+        initial_match = match(first, first_quote)
+        initial_document = read_document(first, first_quote)
+        assert post("/api/Delta/document", {"id": first}, authorized)[0] == 403
+        remove(first)
+        assert invoke("document", {"id": first})[0] == 404
+        status, _, body = invoke("passage-search", {"target": target})
+        assert status == 200 and json.loads(body) == {"matches": [], "truncated": False}
+
+        replacement = upload(replacement_quote)
+        assert replacement != first
+        new_match = match(replacement, replacement_quote)
+        new_document = read_document(replacement, replacement_quote)
+        # Pass only fictional response objects from this disposable CI fixture
+        # to the same standalone TypeScript validator, with no credentials or
+        # live context. The validator itself does not fetch or navigate.
+        script = """
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { validatePassageSource } from "./frontend/src/features/knowledge/validatePassageSource.ts";
+const { initialMatch, initialDocument, newMatch, newDocument } = JSON.parse(readFileSync(0, "utf8"));
+assert.deepEqual(validatePassageSource(initialMatch, initialDocument, "Cedar"),
+  { firstLine: 2, lastLine: 2, quote: "  Verify Source44 tray. " });
+assert.equal(validatePassageSource(initialMatch, null, "Cedar"), null);
+assert.equal(validatePassageSource(initialMatch, newDocument, "Cedar"), null);
+assert.equal(validatePassageSource(initialMatch, initialDocument, "Delta"), null);
+assert.deepEqual(validatePassageSource(newMatch, newDocument, "Cedar"),
+  { firstLine: 2, lastLine: 2, quote: "  Verify Source44 tray differently. " });
+"""
+        subprocess.run(
+            ["node", "--input-type=module", "-e", script],
+            cwd=ROOT, env={"PATH": os.environ["PATH"], "LC_ALL": "C"}, timeout=15,
+            input=json.dumps(dict(initialMatch=initial_match, initialDocument=initial_document,
+                                  newMatch=new_match, newDocument=new_document)).encode(),
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
+        )
+        assert counts() == before, "Source validation or reads created citation/action rows"
+    finally:
+        for document in reversed(docs[:]):
+            remove(document)
+    print("Stage 44 CI: actual document response, exact CRLF source, deletion/replacement and standalone validator passed",
+          flush=True)
+
+
 def check_built_frontend(port, trust, credentials, assertion):
     """Require the exact locked build to pass through the real reviewer gate."""
     class BuildLinks(HTMLParser):
@@ -900,6 +997,8 @@ def check_direct_tls(env, synthetic_password):
                     check_escalation_fields(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE42_DISCOVERY") == "1":
                     check_passage_search(send, post, authorized, main)
+                if os.getenv("OPS_CI_STAGE44_VALIDATOR") == "1":
+                    check_passage_source_validation(send, post, authorized, main)
             if os.getenv("OPS_CI_STAGE37_BROWSER") == "1":
                 check_trusted_browser(port, ca, reviewer, synthetic_password, answer["citation"])
                 if os.getenv("OPS_CI_STAGE43_DISCOVERY_UI") == "1":
