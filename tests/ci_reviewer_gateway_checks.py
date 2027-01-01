@@ -425,6 +425,156 @@ def check_escalation_fields(send, post, authorized, main):
     print("Stage 40–41 CI: escalation role and window suggestion, exact citation, tenant denial and citation-free abstention passed", flush=True)
 
 
+def check_passage_search(send, post, authorized, main):
+    """Exercise the separate literal discovery API over real HTTPS and PostgreSQL."""
+    op = "passage-search"
+    path = f"/api/Cedar/{op}"
+    name = "Fictional Tray Search.md"
+    literal = "  Check MIXED_50% [tray]."
+    near = "Check MIXEDx50a [tray]."
+    marker = "Fictional stage42 cap marker"
+    docs = []
+    foreign = None
+
+    def upload(filename, lines):
+        status, _, body = send(
+            "POST", f"/api/Cedar/upload?name={filename.replace(' ', '%20')}",
+            authorized | {"Content-Type": "application/octet-stream"},
+            ("# Current\n" + "\n".join(lines) + "\n").encode(),
+        )
+        assert status == 200, "Discovery fixture upload failed"
+        doc = json.loads(body)["id"]
+        docs.append(doc)
+        return doc
+
+    def remove(doc):
+        assert post("/api/Cedar/remove", {"id": doc}, authorized)[0] == 200
+        docs.remove(doc)
+
+    def snapshot():
+        with main.connect() as runtime:
+            runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
+            citations = runtime.execute("select count(*) n from citations").fetchone()["n"]
+            actions = runtime.execute("select count(*) n from actions").fetchone()["n"]
+            metered = runtime.execute(
+                "select coalesce(sum(total),0) n from usage where org=%s and operation=%s",
+                ("Cedar", op),
+            ).fetchone()["n"]
+            audited = runtime.execute(
+                "select count(*) n from audit where org=%s and actor=%s and operation=%s",
+                ("Cedar", "Mira", op),
+            ).fetchone()["n"]
+            return citations, actions, metered, audited
+
+    calls = 0
+
+    def search(term):
+        nonlocal calls
+        status, _, body = post(path, {"target": term}, authorized)
+        assert status == 200, "Literal passage discovery failed"
+        calls += 1
+        response = json.loads(body)
+        assert set(response) == {"matches", "truncated"}
+        assert type(response["truncated"]) is bool and isinstance(response["matches"], list)
+        return response
+
+    def evidence(row, doc, filename, line, quote):
+        assert set(row) == {"passage", "doc", "quote", "first_line", "last_line",
+                            "section", "version", "name"}
+        assert type(row["passage"]) is int and row["passage"] > 0
+        assert (row["doc"], row["name"], row["version"], row["section"],
+                row["first_line"], row["last_line"], row["quote"]) == (
+            doc, filename, 1, "Current", line, line, quote,
+        )
+
+    try:
+        primary = upload(name, [literal, near])
+        # Insert one fictional control directly through the restricted tenant-bound
+        # runtime. No Delta login or credentials are needed for this isolation probe.
+        with main.connect() as runtime:
+            runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Delta",))
+            foreign_quote = "Check MIXED_50% [tray]. Foreign-only Stage42 needle."
+            foreign = runtime.execute(
+                "insert into documents(org,name,body) values(%s,%s,%s) returning id",
+                ("Delta", "Fictional Foreign Search.md", "# Current\n" + foreign_quote + "\n"),
+            ).fetchone()["id"]
+            runtime.execute(
+                "insert into passages(org,doc,section,first_line,last_line,quote) values(%s,%s,%s,%s,%s,%s)",
+                ("Delta", foreign, "Current", 2, 2, foreign_quote),
+            )
+        before = snapshot()
+        result = search(" mixed_50% [TRAY]. ")
+        assert result["truncated"] is False and len(result["matches"]) == 1
+        evidence(result["matches"][0], primary, name, 2, literal)
+        assert search("Foreign-only Stage42 needle") == {"matches": [], "truncated": False}
+        assert search("No matching fictional passage phrase") == {"matches": [], "truncated": False}
+        for target in ("", "   ", "\nneedle", "needle\t", "x" * 121):
+            assert post(path, {"target": target}, authorized)[0] == 422
+        assert post("/api/Delta/passage-search", {"target": "MIXED_50%"}, authorized)[0] == 403
+        no_csrf = {key: value for key, value in authorized.items() if key.lower() != "x-csrf-token"}
+        assert post(path, {"target": "MIXED_50%"}, no_csrf)[0] == 403
+
+        # Revoke the synthetic owner's document grant inside this disposable
+        # database only, and restore the original value even on assertion failure.
+        key = ("Cedar", "Mira")
+        sql = "update permissions set level=%s where org=%s and person=%s and module='knowledge' and area=%s"
+
+        def set_grants(**levels):
+            with main.connect() as runtime:
+                for area, level in levels.items():
+                    assert runtime.execute(sql, (level, *key, area)).rowcount == 1
+
+        with main.connect() as runtime:
+            grants = dict((row["area"], row["level"]) for row in runtime.execute(
+                "select area,level from permissions where org=%s and person=%s and module='knowledge' and area in ('docs','qa','module')",
+                key,
+            ).fetchall())
+            assert grants == {"docs": 3, "qa": 3, "module": 3}
+        try:
+            set_grants(docs=0)
+            assert post(path, {"target": "MIXED_50%"}, authorized)[0] == 403
+            set_grants(docs=1, qa=0)
+            assert search("MIXED_50% [tray].") == result
+            set_grants(module=0)
+            assert post(path, {"target": "MIXED_50%"}, authorized)[0] == 403
+        finally:
+            set_grants(**grants)
+        assert search("MIXED_50% [tray].") == result
+
+        lines = [f"{marker} {number:02d}." for number in range(1, 21)]
+        capped_name = "Fictional Cap Search.md"
+        capped = upload(capped_name, lines)
+        twenty = search(marker)
+        assert twenty["truncated"] is False and len(twenty["matches"]) == 20
+        for number, (row, quote) in enumerate(zip(twenty["matches"], lines), 2):
+            evidence(row, capped, capped_name, number, quote)
+        extra = upload("Fictional Extra Search.md", [marker + " 21."])
+        assert search(marker) == {"matches": twenty["matches"], "truncated": True}
+        remove(extra)
+        assert search(marker) == twenty
+        remove(primary)
+        assert search("MIXED_50% [tray].") == {"matches": [], "truncated": False}
+        status, _, body = post("/api/Cedar/ask",
+                               {"question": "What is the fictional stage42 cap marker?"}, authorized)
+        assert status == 200 and json.loads(body) == {
+            "answer": None, "reason": "No single explicit fact supports this question.",
+        }
+        after = snapshot()
+        assert after[:2] == before[:2], "Discovery or abstention created citation/action rows"
+        assert after[2:] == (before[2] + calls, before[3] + calls), "Discovery metering or audit mismatch"
+    finally:
+        for doc in reversed(docs[:]):
+            remove(doc)
+        if foreign is not None:
+            with main.connect() as runtime:
+                runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Delta",))
+                assert runtime.execute(
+                    "delete from documents where org=%s and id=%s", ("Delta", foreign)
+                ).rowcount == 1
+    print("Stage 42 CI: literal matches, exact lines, cap, tenant and grant denial, metering, audit and abstention passed",
+          flush=True)
+
+
 def check_built_frontend(port, trust, credentials, assertion):
     """Require the exact locked build to pass through the real reviewer gate."""
     class BuildLinks(HTMLParser):
@@ -619,6 +769,8 @@ def check_direct_tls(env, synthetic_password):
                     check_required_form(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE41_ESCALATION") == "1":
                     check_escalation_fields(send, post, authorized, main)
+                if os.getenv("OPS_CI_STAGE42_DISCOVERY") == "1":
+                    check_passage_search(send, post, authorized, main)
             if os.getenv("OPS_CI_STAGE37_BROWSER") == "1":
                 check_trusted_browser(port, ca, reviewer, synthetic_password, answer["citation"])
         finally:

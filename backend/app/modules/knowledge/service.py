@@ -345,8 +345,30 @@ def suggestions(a, doc_id=None):
     return questions
 
 
+PASSAGE_SEARCH_LIMIT = 20
+PASSAGE_SEARCH_QUERY_LIMIT = 120
+
+
+def passage_search(a, target):
+    a.require("docs", 1)
+    query = target.strip()
+    check(
+        bool(query) and len(target) <= PASSAGE_SEARCH_QUERY_LIMIT and target.isprintable(),
+        422,
+        "Use 1 to 120 printable characters for passage search",
+    )
+    rows = a.c.execute(
+        source + "where p.org=%s and strpos(lower(p.quote), lower(%s::text)) > 0 "
+        "order by p.doc, p.first_line, p.id limit %s",
+        (a.o, query, PASSAGE_SEARCH_LIMIT + 1),
+    ).fetchall()
+    return {"matches": rows[:PASSAGE_SEARCH_LIMIT], "truncated": len(rows) > PASSAGE_SEARCH_LIMIT}
+
+
 def knowledge(a, op, b):
     c, o = a.c, a.o
+    if op == "passage-search":
+        return passage_search(a, b.target)
     if op in ("documents", "document", "remove"):
         a.require("docs", 3 if op == "remove" else 1)
         if op == "documents":
