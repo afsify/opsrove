@@ -630,7 +630,7 @@ def check_built_frontend(port, trust, credentials, assertion):
     print("Stage 36 CI: exact built HTML, JavaScript and CSS behind verified reviewer HTTPS", flush=True)
 
 
-def check_trusted_browser(port, ca, reviewer, password, citation):
+def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=None):
     assert os.getenv("GITHUB_ACTIONS") == "true"
     with tempfile.TemporaryDirectory(prefix="opsrove-browser-home-", dir=os.environ["RUNNER_TEMP"]) as home:
         browser_env = {
@@ -641,10 +641,90 @@ def check_trusted_browser(port, ca, reviewer, password, citation):
         subprocess.run(
             ["node", "tests/ci_trusted_reviewer_browser.mjs"], cwd=ROOT, env=browser_env, timeout=100,
             input=json.dumps(dict(port=port, ca=str(ca), reviewer=reviewer, password=password,
-                                  citation=citation, quote=QUOTE, file=FILE)).encode(),
+                                  citation=citation, quote=QUOTE, file=FILE) |
+                             ({} if passage_mode is None else {"passageMode": passage_mode})).encode(),
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
         )
-    print("Stage 37 CI: trusted Chromium reviewer navigation, exact citation, CSRF and tenant denial", flush=True)
+    if passage_mode is None:
+        print("Stage 37 CI: trusted Chromium reviewer navigation, exact citation, CSRF and tenant denial", flush=True)
+
+
+def check_passage_search_browser(port, ca, reviewer, password, citation, main):
+    """Run real UI discovery scenarios without changing the previous browser gate."""
+    names = ("Fictional Browser Literal.md", "Fictional Browser Cap.md",
+             "Fictional Search Lifecycle.md")
+    literal_lines = ("  Check BROWSER_50% [tray].", "Check BROWSERx50a [tray].")
+    cap_lines = tuple(f"Fictional stage43 cap marker {number:02d}." for number in range(1, 22))
+    key = ("Cedar", "Mira")
+
+    def scope(runtime):
+        runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
+
+    def snapshot():
+        with main.connect() as runtime:
+            scope(runtime)
+            counts = tuple(runtime.execute(f"select count(*) n from {table}").fetchone()["n"]
+                           for table in ("citations", "actions"))
+            ops = ("ask", "citation", "save", "actions", "action", "drop")
+            usage = runtime.execute(
+                "select operation,total from usage where org=%s and operation=any(%s) order by operation",
+                ("Cedar", list(ops)),
+            ).fetchall()
+            audit = runtime.execute(
+                "select operation,count(*) n from audit where org=%s and operation=any(%s) group by operation order by operation",
+                ("Cedar", list(ops)),
+            ).fetchall()
+            return counts, usage, audit
+
+    def set_access(role, levels):
+        with main.connect() as runtime:
+            assert runtime.execute("update staff set role=%s where org=%s and person=%s",
+                                   (role, *key)).rowcount == 1
+            for area, level in levels.items():
+                assert runtime.execute(
+                    "update permissions set level=%s where org=%s and person=%s and module='knowledge' and area=%s",
+                    (level, *key, area),
+                ).rowcount == 1
+
+    originals = None
+    before = snapshot()
+    try:
+        with main.connect() as runtime:
+            scope(runtime)
+            assert runtime.execute("select count(*) n from documents where org=%s and name=any(%s)",
+                                   ("Cedar", list(names))).fetchone()["n"] == 0
+            for name, lines in zip(names, (literal_lines, cap_lines)):
+                document = runtime.execute(
+                    "insert into documents(org,name,body) values(%s,%s,%s) returning id",
+                    ("Cedar", name, "# Current\n" + "\n".join(lines) + "\n"),
+                ).fetchone()["id"]
+                for number, line in enumerate(lines, 2):
+                    runtime.execute(
+                        "insert into passages(org,doc,section,first_line,last_line,quote) values(%s,%s,%s,%s,%s,%s)",
+                        ("Cedar", document, "Current", number, number, line),
+                    )
+        check_trusted_browser(port, ca, reviewer, password, citation, "owner")
+        assert snapshot() == before, "Discovery UI caused citation/action/ask side effects"
+        with main.connect() as runtime:
+            role = runtime.execute("select role from staff where org=%s and person=%s", key).fetchone()["role"]
+            grants = {row["area"]: row["level"] for row in runtime.execute(
+                "select area,level from permissions where org=%s and person=%s and module='knowledge'", key,
+            ).fetchall()}
+            assert role == "owner" and grants == {"module": 3, "docs": 3, "qa": 3, "actions": 3}
+            originals = role, grants
+        # Synthetic viewer role and actual docs-only permissions; no second
+        # credential or privileged connection is accessed.
+        set_access("viewer", {"module": 1, "docs": 1, "qa": 0, "actions": 0})
+        check_trusted_browser(port, ca, reviewer, password, citation, "docs-only")
+        assert snapshot() == before, "Docs-only discovery caused citation/action/ask side effects"
+    finally:
+        if originals is not None:
+            set_access(*originals)
+        with main.connect() as runtime:
+            scope(runtime)
+            runtime.execute("delete from documents where org=%s and name=any(%s)", ("Cedar", list(names)))
+    print("Stage 43 CI: explicit passage search, exact line display, cap/empty, stale/error/grant and lifecycle browser checks passed",
+          flush=True)
 
 
 def check_direct_tls(env, synthetic_password):
@@ -773,6 +853,8 @@ def check_direct_tls(env, synthetic_password):
                     check_passage_search(send, post, authorized, main)
             if os.getenv("OPS_CI_STAGE37_BROWSER") == "1":
                 check_trusted_browser(port, ca, reviewer, synthetic_password, answer["citation"])
+                if os.getenv("OPS_CI_STAGE43_DISCOVERY_UI") == "1":
+                    check_passage_search_browser(port, ca, reviewer, synthetic_password, answer["citation"], main)
         finally:
             if process.poll() is None:
                 process.terminate()

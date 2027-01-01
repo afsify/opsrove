@@ -6,6 +6,7 @@ import {
   useCallback,
 } from "react";
 import { EvidencePanel } from "./EvidencePanel";
+import { PassageSearch } from "./PassageSearch";
 import { SuggestedQuestions } from "./SuggestedQuestions";
 import {
   ACTION_STATUSES,
@@ -75,6 +76,7 @@ export function Knowledge({
     [detail, D] = useState<any>(),
     [edit, X] = useState<any>({});
   const [examplesRevision, setExamplesRevision] = useState(0);
+  const [passageRevision, setPassageRevision] = useState(0);
   const [citationId, setCitationId] = useState<number | null>(null);
   const [answerEvidence, setAnswerEvidence] = useState(false);
   const draftLifetime = useRef<AbortController | null>(null);
@@ -290,11 +292,18 @@ export function Knowledge({
   const remove = (id: number) =>
     run(async () => {
       if (confirm("Permanently delete this item?")) {
-        if (tab === "documents") clearRecovery();
-        await api(tab === "actions" ? "drop" : "remove", { id });
-        if (documentPreview.current?.id === id) clearDocumentPreview();
-        X({});
-        await load();
+        if (tab === "documents") {
+          clearRecovery();
+          setPassageRevision((revision) => revision + 1);
+        }
+        try {
+          await api(tab === "actions" ? "drop" : "remove", { id });
+          if (documentPreview.current?.id === id) clearDocumentPreview();
+          X({});
+          await load();
+        } finally {
+          if (tab === "documents") setPassageRevision((revision) => revision + 1);
+        }
       }
     });
   function openEvidence(id: number, trigger: HTMLElement | null, fromAnswer = false) {
@@ -520,11 +529,13 @@ export function Knowledge({
                   if (file)
                     run(async () => {
                       clearRecovery();
+                      setPassageRevision((revision) => revision + 1);
                       try {
                         await api("upload", {}, file);
                         await load();
                       } finally {
                         setExamplesRevision((revision) => revision + 1);
+                        setPassageRevision((revision) => revision + 1);
                       }
                     });
                 }}
@@ -560,6 +571,12 @@ The visitor badge limit is 12 badges.`}</code>
                 <b> Example questions from this document</b>.
               </p>
             </details>
+          )}
+          {docsLevel >= 1 && (
+            <PassageSearch
+              key={`${levels.module}:${levels.docs}:${passageRevision}`}
+              api={api}
+            />
           )}
           {visibleRows.map((r) => (
             <div className="row" key={r.id}>
