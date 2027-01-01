@@ -7,6 +7,9 @@ import { join } from "node:path";
 const { chromium } = createRequire(new URL("../frontend/package.json", import.meta.url))("playwright-core");
 const { port, ca, reviewer, password, citation, quote, file, passageMode } = JSON.parse(readFileSync(0, "utf8"));
 assert.ok(passageMode === undefined || ["owner", "docs-only"].includes(passageMode));
+function tracePhase(label) {
+  if (passageMode !== undefined) process.stdout.write(`OPSROVE_STAGE43_PHASE:${label}\n`);
+}
 const host = "preview.opsrove.test";
 const origin = `https://${host}`;
 assert.ok(Number.isInteger(port) && port > 1024 && port <= 65535);
@@ -55,21 +58,26 @@ async function withBrowser(acceptCredentials, task) {
     const page = await context.newPage();
     page.setDefaultTimeout(10_000);
     await task(page, context);
+    tracePhase("ROUTE_ALLOWLIST");
     assert.equal(blocked.length, 0, "Unexpected browser request was blocked");
   } finally {
     await browser.close();
   }
 }
 
+tracePhase("TLS_UNTRUSTED");
 await withBrowser(false, async (page) => {
   await assert.rejects(page.goto(origin), /ERR_CERT_AUTHORITY_INVALID/);
 });
+tracePhase("TLS_IMPORT");
 certutil("-A", "-n", "OpsRove disposable reviewer CA", "-t", "C,,", "-i", ca);
 
+tracePhase("TLS_NO_AUTH");
 await withBrowser(false, async (page) => {
   assert.equal((await page.goto(origin)).status(), 401);
 });
 
+tracePhase("AUTH_BROWSER");
 if (passageMode !== undefined) {
   await withBrowser(true, async (page, context) => {
     const operations = [];
@@ -78,11 +86,14 @@ if (passageMode !== undefined) {
       if (request.method() === "POST" && url.pathname.startsWith("/api/"))
         operations.push(url.pathname);
     });
+    tracePhase("AUTH_NAVIGATION");
     assert.equal((await page.goto(origin)).status(), 200);
+    tracePhase("LOGIN");
     await page.getByLabel("Local username").fill("Mira");
     await page.getByLabel("Password").fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await page.getByRole("heading", { name: "Team workspace", exact: true }).waitFor();
+    tracePhase("COOKIE");
     const cookie = (await context.cookies(origin + "/api/session")).find((item) => item.name === "opsrove_sid");
     assert.ok(cookie?.secure && cookie.httpOnly && cookie.sameSite === "Strict");
 
@@ -105,31 +116,43 @@ if (passageMode !== undefined) {
       assert.equal(count(), before + 1, "Expected exactly one explicitly submitted request");
     };
 
+    tracePhase("FORM_MOUNT");
     await field.waitFor();
     assert.equal(count(), 0, "Passage search must not run on mount");
+    tracePhase("TYPE_NO_AUTO");
     await field.fill(phrase);
     assert.equal(count(), 0, "Typing must not auto-submit");
+    tracePhase("FIRST_SUBMIT");
     await submit.click();
     await ready.waitFor();
     assert.equal(count(), 1);
+    tracePhase("FIRST_RESULT_COUNT");
     const result = page.getByRole("listitem").filter({ hasText: literalName });
     assert.equal(await result.count(), 1);
+    tracePhase("FIRST_RESULT_METADATA");
     assert.match(await result.textContent(), /Version 1.*Line 2/s);
+    tracePhase("FIRST_RESULT_QUOTE");
     assert.equal(await result.locator("pre").textContent(), literal);
     if (passageMode === "docs-only") {
       // Actual synthetic viewer role with docs=1, qa=0 before this login.
+      tracePhase("VIEWER_ROLE");
       await page.getByText("KNOWLEDGE / viewer", { exact: true }).waitFor();
       assert.equal(await page.getByLabel("Upload .txt or .md").count(), 0);
+      tracePhase("VIEWER_QA_DENIED");
       await page.getByRole("button", { name: "Q&A", exact: true }).click();
       await page.getByText("Access is disabled for this area.", { exact: true }).waitFor();
+      tracePhase("VIEWER_RETURN");
       await page.getByRole("button", { name: "documents", exact: true }).click();
       await field.waitFor();
       assert.equal(await ready.count(), 0);
       assert.equal(count(), 1);
     } else {
+      tracePhase("EMPTY_RESULT");
       await search("no such fictional Stage43 phrase");
       await noMatches.waitFor();
+      tracePhase("CAP_SEARCH");
       await search(cap);
+      tracePhase("CAP_RESULTS");
       const capped = page.getByRole("listitem").filter({ hasText: capName });
       assert.equal(await capped.count(), 20);
       assert.equal(await capped.first().locator("pre").textContent(), cap + " 01.");
@@ -138,6 +161,7 @@ if (passageMode !== undefined) {
 
       // Hold an actual first request, edit, complete a newer search, then release
       // the old route. The application must abort or ignore old data.
+      tracePhase("LATE_ROUTE_SETUP");
       const pattern = "**/api/Cedar/passage-search";
       let releaseOld;
       const oldGate = new Promise((resolve) => { releaseOld = resolve; });
@@ -158,16 +182,21 @@ if (passageMode !== undefined) {
       };
       await page.route(pattern, holdOld);
       try {
+        tracePhase("LATE_REQUEST");
         await field.fill(phrase);
         await submit.click();
         await Promise.race([seenOld, new Promise((_, reject) => setTimeout(() => reject(new Error("Delayed request did not arrive")), 10000))]);
+        tracePhase("LATE_EDIT");
         await field.fill("no such fictional Stage43 phrase");
         assert.equal(await ready.count(), 0);
+        tracePhase("LATE_NEW_RESULT");
         await submit.click();
         await noMatches.waitFor();
+        tracePhase("LATE_RELEASE");
         releaseOld();
         await handledOld;
         await page.unroute(pattern, holdOld);
+        tracePhase("LATE_ASSERT");
         assert.equal(await result.count(), 0);
         await noMatches.waitFor();
       } finally {
@@ -177,26 +206,32 @@ if (passageMode !== undefined) {
 
       // Error shapes are explicit test-only interceptions, not a substitute for
       // any successful real API case above.
+      tracePhase("MALFORMED_SETUP");
       await search(phrase);
       await page.route(pattern, (route) => route.fulfill({
         status: 200, contentType: "application/json",
         body: JSON.stringify({ matches: [{ passage: 1 }], truncated: false }),
       }), { times: 1 });
+      tracePhase("MALFORMED_ASSERT");
       await submit.click();
       await page.getByText("Could not load matching passages.", { exact: true }).waitFor();
       assert.equal(await result.count(), 0);
+      tracePhase("CSRF_SETUP");
       await search(phrase);
       await page.route(pattern, (route) => route.fallback({
         headers: { ...route.request().headers(), "x-csrf-token": "" },
       }), { times: 1 });
+      tracePhase("CSRF_ASSERT");
       await submit.click();
       await page.getByText("Passage search is unavailable with your current access.", { exact: true }).waitFor();
       assert.equal(await result.count(), 0);
+      tracePhase("FOCUS_CLEAR");
       await search(phrase);
       const beforeFocus = count();
       await page.evaluate(() => window.dispatchEvent(new Event("focus")));
       await ready.waitFor({ state: "detached" });
       assert.equal(count(), beforeFocus);
+      tracePhase("VISIBILITY_CLEAR");
       await search(phrase);
       const beforeVisibility = count();
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
@@ -204,6 +239,7 @@ if (passageMode !== undefined) {
       assert.equal(count(), beforeVisibility);
 
       // Actual UI upload and removal of one separate fictional document.
+      tracePhase("UPLOAD_START");
       await search(phrase);
       const ephemeralName = "Fictional Search Lifecycle.md";
       const ephemeralQuote = "Fictional browser lifecycle marker.";
@@ -212,16 +248,22 @@ if (passageMode !== undefined) {
         buffer: Buffer.from("# Current\n" + ephemeralQuote + "\n"),
       });
       const uploaded = page.getByRole("button", { name: ephemeralName, exact: true });
+      tracePhase("UPLOAD_INVALIDATION");
       await uploaded.waitFor();
       await ready.waitFor({ state: "detached" });
+      tracePhase("UPLOAD_RESULT");
       await search(ephemeralQuote);
       assert.equal(await page.getByRole("listitem").filter({ hasText: ephemeralName }).locator("pre").textContent(), ephemeralQuote);
+      tracePhase("DELETE_START");
       page.once("dialog", (dialog) => dialog.accept());
       await uploaded.locator("..").getByRole("button", { name: "Delete", exact: true }).click();
+      tracePhase("DELETE_INVALIDATION");
       await uploaded.waitFor({ state: "detached" });
       await ready.waitFor({ state: "detached" });
+      tracePhase("DELETE_EMPTY");
       await search(ephemeralQuote);
       await noMatches.waitFor();
+      tracePhase("TAB_CLEAR");
       await search(phrase);
       const beforeTab = count();
       await page.getByRole("button", { name: "Q&A", exact: true }).click();
@@ -230,11 +272,14 @@ if (passageMode !== undefined) {
       await field.waitFor();
       assert.equal(await ready.count(), 0);
       assert.equal(count(), beforeTab);
+      tracePhase("TAB_FINAL_SEARCH");
       await search(phrase);
     }
+    tracePhase("LOGOUT_CLEAR");
     await page.getByRole("button", { name: "Log out", exact: true }).click();
     await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
     assert.equal(await ready.count(), 0);
+    tracePhase("NO_SIDE_EFFECT_REQUESTS");
     assert.ok(!operations.some((path) => /\/api\/Cedar\/(?:ask|citation|save|actions|action|drop)$/.test(path)),
       "Passage discovery caused a Q&A, citation or action request");
   });

@@ -638,13 +638,40 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
             "XDG_DATA_HOME": str(Path(home) / ".local" / "share"), "LC_ALL": "C",
             "PLAYWRIGHT_BROWSERS_PATH": os.environ["PLAYWRIGHT_BROWSERS_PATH"],
         }
-        subprocess.run(
-            ["node", "tests/ci_trusted_reviewer_browser.mjs"], cwd=ROOT, env=browser_env, timeout=100,
-            input=json.dumps(dict(port=port, ca=str(ca), reviewer=reviewer, password=password,
-                                  citation=citation, quote=QUOTE, file=FILE) |
-                             ({} if passage_mode is None else {"passageMode": passage_mode})).encode(),
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True,
-        )
+        try:
+            subprocess.run(
+                ["node", "tests/ci_trusted_reviewer_browser.mjs"], cwd=ROOT, env=browser_env, timeout=100,
+                input=json.dumps(dict(port=port, ca=str(ca), reviewer=reviewer, password=password,
+                                      citation=citation, quote=QUOTE, file=FILE) |
+                                 ({} if passage_mode is None else {"passageMode": passage_mode})).encode(),
+                stdout=subprocess.DEVNULL if passage_mode is None else subprocess.PIPE,
+                stderr=subprocess.DEVNULL, check=True,
+            )
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as failure:
+            if passage_mode in ("owner", "docs-only"):
+                allowed = {
+                    "TLS_UNTRUSTED", "TLS_IMPORT", "TLS_NO_AUTH", "AUTH_BROWSER",
+                    "AUTH_NAVIGATION", "LOGIN", "COOKIE", "FORM_MOUNT",
+                    "TYPE_NO_AUTO", "FIRST_SUBMIT", "FIRST_RESULT_COUNT", "FIRST_RESULT_METADATA",
+                    "FIRST_RESULT_QUOTE", "VIEWER_ROLE", "VIEWER_QA_DENIED", "VIEWER_RETURN",
+                    "EMPTY_RESULT", "CAP_SEARCH", "CAP_RESULTS", "LATE_ROUTE_SETUP",
+                    "LATE_REQUEST", "LATE_EDIT", "LATE_NEW_RESULT", "LATE_RELEASE",
+                    "LATE_ASSERT", "MALFORMED_SETUP", "MALFORMED_ASSERT", "CSRF_SETUP",
+                    "CSRF_ASSERT", "FOCUS_CLEAR", "VISIBILITY_CLEAR", "UPLOAD_START",
+                    "UPLOAD_INVALIDATION", "UPLOAD_RESULT", "DELETE_START", "DELETE_INVALIDATION",
+                    "DELETE_EMPTY", "TAB_CLEAR", "TAB_FINAL_SEARCH", "LOGOUT_CLEAR",
+                    "NO_SIDE_EFFECT_REQUESTS", "ROUTE_ALLOWLIST",
+                }
+                last = "NO_MARKER"
+                for line in (failure.stdout or b"").splitlines():
+                    if line.startswith(b"OPSROVE_STAGE43_PHASE:"):
+                        value = line[len(b"OPSROVE_STAGE43_PHASE:"):].decode("ascii", errors="replace")
+                        if value in allowed:
+                            last = value
+                # Fixed allowlisted markers only; never emit child output, error
+                # messages, stack traces, browser credentials or fixture data.
+                print(f"Stage 43 browser diagnostic: mode={passage_mode} phase={last}", flush=True)
+            raise
     if passage_mode is None:
         print("Stage 37 CI: trusted Chromium reviewer navigation, exact citation, CSRF and tenant denial", flush=True)
 
