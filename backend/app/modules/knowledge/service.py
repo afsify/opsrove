@@ -130,10 +130,11 @@ def question_field(question):
 SUGGESTION_PASSAGE_LIMIT = 4096
 SUGGESTION_CANDIDATE_LIMIT = 32
 SUGGESTION_LIMIT = 6
+NARRATIVE_DURATION_VALUE = r"(1 (?:day|hour|minute)|(?:[2-9]|[1-9][0-9]+) (?:days|hours|minutes))"
 NARRATIVE_DURATION = re.compile(
     r"The ((?i:[a-z][a-z0-9 -]{0,40} inspection interval"
     r"|[a-z][a-z0-9 -]{0,43} retention period))"
-    r" is (1 (?:day|hour|minute)|(?:[2-9]|[1-9][0-9]+) (?:days|hours|minutes))\.",
+    rf" is {NARRATIVE_DURATION_VALUE}\.",
     re.ASCII,
 )
 DURATION_QUALIFIER = re.compile(
@@ -188,6 +189,21 @@ def excluded_form_context(text):
     return excluded_role_context(text) or FORM_EXCLUSION.search(text)
 
 
+ESCALATION_ROLE = re.compile(
+    r"The ((?i:(?=[a-z0-9 -]{1,61} is )[a-z][a-z0-9]*(?:[ -][a-z0-9]+)* escalation role))"
+    r" is ((?i:duty manager|shift manager|operations coordinator|front desk supervisor"
+    r"|housekeeping supervisor|team lead))\.",
+    re.ASCII,
+)
+
+
+ESCALATION_WINDOW = re.compile(
+    r"The ((?i:(?=[a-z0-9 -]{1,61} is )[a-z][a-z0-9]*(?:[ -][a-z0-9]+)* escalation window))"
+    rf" is {NARRATIVE_DURATION_VALUE}\.",
+    re.ASCII,
+)
+
+
 def evidence_parts(quote):
     # A complete deadline or start-time sentence, with its literal field label.
     # Clock range and evidence uniqueness remain the resolver's responsibility.
@@ -215,6 +231,14 @@ def evidence_parts(quote):
     form = REQUIRED_FORM.fullmatch(quote)
     if form and not excluded_form_context(form[1]):
         return form[1].lower(), form[2]
+
+    escalation = ESCALATION_ROLE.fullmatch(quote)
+    if escalation and not excluded_form_context(escalation[1]):
+        return escalation[1].lower(), escalation[2]
+
+    window = ESCALATION_WINDOW.fullmatch(quote)
+    if window and not excluded_form_context(window[1]):
+        return window[1].lower(), window[2]
 
     # Allow one list marker with ordinary spacing before a complete bold label.
     # Only the parsing copy changes. Citations use the original quote.
@@ -258,6 +282,10 @@ def supported_passage(field, rows):
     if NARRATIVE_ROLE.fullmatch(row["quote"]):
         return None if excluded_role_context(row["section"]) else row
     if REQUIRED_FORM.fullmatch(row["quote"]):
+        return None if excluded_form_context(row["section"]) else row
+    if ESCALATION_ROLE.fullmatch(row["quote"]):
+        return None if excluded_form_context(row["section"]) else row
+    if ESCALATION_WINDOW.fullmatch(row["quote"]):
         return None if excluded_form_context(row["section"]) else row
     if not re.fullmatch(
         r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?: IST)?\.?"

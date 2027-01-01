@@ -345,6 +345,86 @@ def check_required_form(send, post, authorized, main):
     print("Stage 39 CI: form suggestion, exact citation, tenant denial and citation-free abstention passed", flush=True)
 
 
+def check_escalation_fields(send, post, authorized, main):
+    """Qualify both explicit escalation fields against the real HTTPS reviewer."""
+    cases = (
+        ("Room Escalation Role", "The room handover escalation role is Duty Manager.",
+         "What is the room handover escalation role?",
+         "The room handover escalation role is Shift Manager.",
+         "The room handover escalation role is Casey."),
+        ("Room Escalation Window", "The room handover escalation window is 15 minutes.",
+         "What is the room handover escalation window?",
+         "The room handover escalation window is 20 minutes.",
+         "The room handover escalation window is 0 minutes."),
+    )
+    for label, quote, question, conflict, invalid in cases:
+        name = f"Fictional {label}.md"
+        def upload(filename, line, section="Current"):
+            status, _, body = send(
+                "POST", f"/api/Cedar/upload?name={filename.replace(' ', '%20')}",
+                authorized | {"Content-Type": "application/octet-stream"},
+                f"# {section}\n{line}\n".encode(),
+            )
+            assert status == 200, "Escalation fixture upload failed"
+            return json.loads(body)["id"]
+
+        def invoke(org, op, payload):
+            return post(f"/api/{org}/{op}", payload, authorized)
+
+        def citations():
+            with main.connect() as runtime:
+                runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
+                return runtime.execute("select count(*) n from citations").fetchone()["n"]
+
+        def abstain(document):
+            before = citations()
+            status, _, body = invoke("Cedar", "suggestions", {"id": document})
+            assert status == 200 and json.loads(body) == [], "Unsupported escalation field was suggested"
+            status, _, body = invoke("Cedar", "ask", {"question": question})
+            assert status == 200 and json.loads(body) == {
+                "answer": None, "reason": "No single explicit fact supports this question.",
+            }, "Unsupported escalation field was answered"
+            assert citations() == before, "Abstention created a citation"
+
+        doc = upload(name, quote)
+        status, _, body = invoke("Cedar", "suggestions", {"id": doc})
+        assert status == 200 and json.loads(body) == [question]
+        status, _, body = invoke("Cedar", "ask", {"question": question})
+        assert status == 200
+        answer = json.loads(body)
+        citation = answer["citation"]
+        assert answer["answer"] == f"{quote} [{citation}]"
+        status, _, body = invoke("Cedar", "citation", {"id": citation, "include_context": True})
+        assert status == 200
+        evidence = json.loads(body)
+        assert (evidence["name"], evidence["quote"], evidence["first_line"], evidence["last_line"]) == (
+            name, quote, 2, 2,
+        )
+        assert {"line": 2, "text": quote} in evidence["context"]
+        for op, payload in (
+            ("suggestions", {"id": doc}), ("ask", {"question": question}), ("citation", {"id": citation}),
+        ):
+            assert invoke("Delta", op, payload)[0] == 403, "Foreign escalation field operation was accepted"
+        for filename, other in (
+            (f"Fictional {label} Copy.md", quote),
+            (f"Fictional {label} Conflict.md", conflict),
+        ):
+            competitor = upload(filename, other)
+            abstain(doc)
+            assert invoke("Cedar", "remove", {"id": competitor})[0] == 200
+        assert invoke("Cedar", "remove", {"id": doc})[0] == 200
+        for filename, line, section in (
+            (f"Fictional {label} Draft.md", quote, "Draft"),
+            (f"Fictional {label} Condition.md", quote[:-1] + " if approved.", "Current"),
+            (f"Fictional {label} Access.md", quote, "Access"),
+            (f"Fictional {label} Invalid.md", invalid, "Current"),
+        ):
+            unsupported = upload(filename, line, section)
+            abstain(unsupported)
+            assert invoke("Cedar", "remove", {"id": unsupported})[0] == 200
+    print("Stage 40–41 CI: escalation role and window suggestion, exact citation, tenant denial and citation-free abstention passed", flush=True)
+
+
 def check_built_frontend(port, trust, credentials, assertion):
     """Require the exact locked build to pass through the real reviewer gate."""
     class BuildLinks(HTMLParser):
@@ -537,6 +617,8 @@ def check_direct_tls(env, synthetic_password):
                     check_narrative_role(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE39_FORM") == "1":
                     check_required_form(send, post, authorized, main)
+                if os.getenv("OPS_CI_STAGE41_ESCALATION") == "1":
+                    check_escalation_fields(send, post, authorized, main)
             if os.getenv("OPS_CI_STAGE37_BROWSER") == "1":
                 check_trusted_browser(port, ca, reviewer, synthetic_password, answer["citation"])
         finally:
