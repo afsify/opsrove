@@ -75,6 +75,7 @@ async function withBrowser(acceptCredentials, task) {
     const context = await browser.newContext({
       serviceWorkers: "block",
       ignoreHTTPSErrors: false,
+      ...(passageMode === "docs-only" ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {}),
       ...(acceptCredentials ? { httpCredentials: { username: "reviewer", password: reviewer, origin } } : {}),
     });
     const blocked = [];
@@ -88,7 +89,7 @@ async function withBrowser(acceptCredentials, task) {
         ) ||
         req.method() === "POST" &&
           (/^\/api\/(?:login|Cedar\/(?:state|documents|suggestions|citation)|Delta\/state)$/.test(url.pathname) ||
-            (passageMode !== undefined && /^\/api\/(?:Cedar\/passage-search|logout)$/.test(url.pathname)) ||
+            (passageMode !== undefined && /^\/api\/(?:Cedar\/(?:passage-search|document)|logout)$/.test(url.pathname)) ||
             (passageMode === "owner" && /^\/api\/Cedar\/(?:upload|remove)$/.test(url.pathname)))
       );
       if (safe) return route.continue();
@@ -173,7 +174,29 @@ if (passageMode !== undefined) {
     assert.match(await result.textContent(), /Version 1.*Line 2/s);
     tracePhase("FIRST_RESULT_QUOTE");
     assert.equal(await result.locator("pre").textContent(), literal);
+    tracePhase("SOURCE_EXPLICIT");
+    const source = page.getByRole("region", { name: "Verified passage source", exact: true });
+    const sourceOpen = result.getByRole("button", { name: "Open source", exact: true });
+    const documentCount = () => operations.filter((path) => path === "/api/Cedar/document").length;
+    assert.equal(documentCount(), 0);
+    assert.equal(await source.count(), 0);
+    const open = async () => {
+      const before = documentCount();
+      await sourceOpen.click();
+      await source.waitFor();
+      assert.equal(documentCount(), before + 1);
+      assert.equal(await source.getByLabel("Verified exact quotation").textContent(), literal);
+      assert.equal(await source.getByLabel("Original document text").textContent(),
+        "# Current\n" + literal + "\nCheck BROWSERx50a [tray].\n");
+      assert.match(await source.textContent(), /Version 1.*Line 2/s);
+    };
+    await open();
+    tracePhase("SOURCE_CLOSE");
+    await source.getByRole("button", { name: "Close source" }).click();
+    await source.waitFor({ state: "detached" });
+    assert.equal(await result.locator("pre").textContent(), literal);
     if (passageMode === "docs-only") {
+      await open();
       // Actual synthetic viewer role with docs=1, qa=0 before this login.
       tracePhase("VIEWER_ROLE");
       await page.getByText("KNOWLEDGE / viewer", { exact: true }).waitFor();
@@ -181,12 +204,114 @@ if (passageMode !== undefined) {
       tracePhase("VIEWER_QA_DENIED");
       await page.getByRole("button", { name: "Q&A", exact: true }).click();
       await page.getByText("Access is disabled for this area.", { exact: true }).waitFor();
+      assert.equal(await source.count(), 0);
       tracePhase("VIEWER_RETURN");
       await page.getByRole("button", { name: "documents", exact: true }).click();
       await field.waitFor();
       assert.equal(await ready.count(), 0);
       assert.equal(count(), 1);
     } else {
+      tracePhase("SOURCE_LATE");
+      // Preserve actual native fetch/AbortSignal. Hold only delivery after a
+      // genuine document response has been checked, then edit the search.
+      await page.evaluate(({ literalName, literal }) => {
+        const key = "__opsroveSource45Gate", nativeFetch = window.fetch;
+        let release;
+        const held = new Promise(resolve => { release = resolve; });
+        const probe = { started: false, positive: false, aborted: false, returned: false,
+          failed: false, release, restore() {
+            release();
+            if (window.fetch !== wrapped) throw Error("Fetch identity changed");
+            window.fetch = nativeFetch;
+            delete window[key];
+          } };
+        function wrapped(...args) {
+          const [input, init] = args;
+          if (probe.started || input !== "/api/Cedar/document" || init?.method !== "POST")
+            return Reflect.apply(nativeFetch, this, args);
+          probe.started = true;
+          if (!(init.signal instanceof AbortSignal)) throw Error("Missing source signal");
+          init.signal.addEventListener("abort", () => { probe.aborted = true; }, { once: true });
+          return (async () => {
+            try {
+              const response = await Reflect.apply(nativeFetch, this, args);
+              const value = await response.clone().json();
+              probe.positive = response.status === 200 && value.org === "Cedar" &&
+                value.name === literalName && value.version === 1 &&
+                value.body === "# Current\n" + literal + "\nCheck BROWSERx50a [tray].\n";
+              await held;
+              probe.returned = true;
+              return response;
+            } catch (error) { probe.failed = true; throw error; }
+          })();
+        }
+        window[key] = probe;
+        window.fetch = wrapped;
+      }, { literalName, literal });
+      try {
+        await sourceOpen.click();
+        await page.waitForFunction(() => window.__opsroveSource45Gate?.positive || window.__opsroveSource45Gate?.failed);
+        assert.equal(await page.evaluate(() => window.__opsroveSource45Gate.positive), true);
+        await field.fill("no such fictional Stage43 phrase");
+        await page.waitForFunction(() => window.__opsroveSource45Gate?.aborted === true);
+        await submit.click();
+        await noMatches.waitFor();
+        await page.evaluate(() => window.__opsroveSource45Gate.release());
+        await page.waitForFunction(() => window.__opsroveSource45Gate?.returned || window.__opsroveSource45Gate?.failed);
+        assert.equal(await page.evaluate(() => window.__opsroveSource45Gate.returned), true);
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await source.count(), 0);
+        assert.equal(await result.count(), 0);
+        await noMatches.waitFor();
+      } finally {
+        await page.evaluate(() => window.__opsroveSource45Gate?.restore());
+      }
+      tracePhase("SOURCE_DENIAL");
+      await search(phrase);
+      // Real 403 via unchanged native request except deliberately empty CSRF.
+      await page.evaluate(() => {
+        const key = "__opsroveSource45Denial", nativeFetch = window.fetch;
+        const probe = { status: null, used: false, restore() {
+          if (window.fetch !== wrapped) throw Error("Fetch identity changed");
+          window.fetch = nativeFetch; delete window[key];
+        } };
+        function wrapped(...args) {
+          const [input, init] = args;
+          if (probe.used || input !== "/api/Cedar/document" || init?.method !== "POST")
+            return Reflect.apply(nativeFetch, this, args);
+          probe.used = true;
+          const headers = new Headers(init.headers);
+          if (!headers.get("X-CSRF-Token") || !(init.signal instanceof AbortSignal))
+            throw Error("Missing document auth or signal");
+          headers.set("X-CSRF-Token", "");
+          return Reflect.apply(nativeFetch, this, [input, {...init, headers}, ...args.slice(2)])
+            .then(response => { probe.status = response.status; return response; });
+        }
+        window[key] = probe; window.fetch = wrapped;
+      });
+      const sourceError = page.getByText("Source could not be verified. Search again for current passages.", { exact: true });
+      try {
+        await sourceOpen.click();
+        await sourceError.waitFor();
+        assert.equal(await page.evaluate(() => window.__opsroveSource45Denial.status), 403);
+        assert.equal(await source.count(), 0);
+        assert.equal(await result.count(), 0);
+      } finally {
+        await page.evaluate(() => window.__opsroveSource45Denial?.restore());
+      }
+      tracePhase("SOURCE_MISMATCH");
+      await search(phrase);
+      // Explicit malformed/mismatched response fixture; no successful mock.
+      await page.route("**/api/Cedar/document", route => route.fulfill({
+        status: 200, contentType: "application/json",
+        body: JSON.stringify({ org: "Delta", name: literalName, id: 1,
+          version: 2, body: "Fictional unverified source must not display." }),
+      }), { times: 1 });
+      await sourceOpen.click();
+      await sourceError.waitFor();
+      assert.equal(await source.count(), 0);
+      assert.equal(await result.count(), 0);
+      assert.equal(await page.getByText("Fictional unverified source must not display.", { exact: true }).count(), 0);
       tracePhase("EMPTY_RESULT");
       await search("no such fictional Stage43 phrase");
       await noMatches.waitFor();
@@ -424,17 +549,23 @@ if (passageMode !== undefined) {
       tracePhase("UPLOAD_RESULT");
       await search(ephemeralQuote);
       assert.equal(await page.getByRole("listitem").filter({ hasText: ephemeralName }).locator("pre").textContent(), ephemeralQuote);
+      tracePhase("SOURCE_MUTATION_CLEAR");
+      await page.getByRole("listitem").filter({ hasText: ephemeralName })
+        .getByRole("button", { name: "Open source", exact: true }).click();
+      await source.waitFor();
       tracePhase("DELETE_START");
       page.once("dialog", (dialog) => dialog.accept());
       await uploaded.locator("..").getByRole("button", { name: "Delete", exact: true }).click();
       tracePhase("DELETE_INVALIDATION");
       await uploaded.waitFor({ state: "detached" });
+      assert.equal(await source.count(), 0);
       await ready.waitFor({ state: "detached" });
       tracePhase("DELETE_EMPTY");
       await search(ephemeralQuote);
       await noMatches.waitFor();
       tracePhase("TAB_CLEAR");
       await search(phrase);
+      await open();
       const beforeTab = count();
       await page.getByRole("button", { name: "Q&A", exact: true }).click();
       await page.getByRole("heading", { name: "Ask your documents", exact: true }).waitFor();
@@ -442,13 +573,16 @@ if (passageMode !== undefined) {
       await field.waitFor();
       assert.equal(await ready.count(), 0);
       assert.equal(count(), beforeTab);
+      assert.equal(await source.count(), 0);
       tracePhase("TAB_FINAL_SEARCH");
       await search(phrase);
+      await open();
     }
     tracePhase("LOGOUT_CLEAR");
     await page.getByRole("button", { name: "Log out", exact: true }).click();
     await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
     assert.equal(await ready.count(), 0);
+    assert.equal(await source.count(), 0);
     tracePhase("NO_SIDE_EFFECT_REQUESTS");
     assert.ok(!operations.some((path) => /\/api\/Cedar\/(?:ask|citation|save|actions|action|drop)$/.test(path)),
       "Passage discovery caused a Q&A, citation or action request");

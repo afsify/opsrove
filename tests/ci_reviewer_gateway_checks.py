@@ -750,6 +750,7 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                     "TLS_UNTRUSTED", "TLS_IMPORT", "TLS_NO_AUTH", "AUTH_BROWSER",
                     "AUTH_NAVIGATION", "LOGIN", "COOKIE", "FORM_MOUNT",
                     "TYPE_NO_AUTO", "FIRST_SUBMIT", "FIRST_RESULT_COUNT", "FIRST_RESULT_METADATA",
+                    "SOURCE_EXPLICIT", "SOURCE_CLOSE", "SOURCE_LATE", "SOURCE_DENIAL", "SOURCE_MISMATCH", "SOURCE_MUTATION_CLEAR",
                     "FIRST_RESULT_QUOTE", "VIEWER_ROLE", "VIEWER_QA_DENIED", "VIEWER_RETURN",
                     "EMPTY_RESULT", "CAP_SEARCH", "CAP_RESULTS", "LATE_ROUTE_SETUP",
                     "LATE_REQUEST", "LATE_EDIT", "LATE_NEW_RESULT", "LATE_RELEASE",
@@ -871,6 +872,7 @@ def check_passage_search_browser(port, ca, reviewer, password, citation, main):
             runtime.execute("delete from documents where org=%s and name=any(%s)", ("Cedar", list(names)))
     print("Stage 43 CI: explicit passage search, exact line display, cap/empty, stale/error/grant and lifecycle browser checks passed",
           flush=True)
+    print("Stage 45 CI: explicit verified source, actual document and CSRF, stale source closure, mismatch denial and docs-only mobile browser passed", flush=True)
 
 
 def check_direct_tls(env, synthetic_password):

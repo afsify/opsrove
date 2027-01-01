@@ -230,6 +230,7 @@ function App() {
             api={api}
             run={run}
             user={user}
+            workspace={org}
           />
         ) : (
           <p>No active memberships</p>

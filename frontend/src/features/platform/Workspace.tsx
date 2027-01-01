@@ -52,7 +52,7 @@ function recoveryAccess(state: WorkspaceAccess) {
   ]);
 }
 
-export function Workspace({ api, run, user }: Tools & { user: any }) {
+export function Workspace({ api, run, user, workspace }: Tools & { user: any; workspace: string }) {
   const [state, S] = useState<any>(),
     [tab, T] = useState("documents"),
     [staff, F] = useState<any[]>([]);
@@ -402,6 +402,7 @@ export function Workspace({ api, run, user }: Tools & { user: any }) {
               key={tab}
               {...{
                 tab,
+                workspace,
                 api,
                 run,
                 levels: state.levels,

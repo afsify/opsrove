@@ -38,6 +38,7 @@ export function Knowledge({
   api,
   run,
   tab,
+  workspace,
   levels,
   question,
   setQuestion,
@@ -55,6 +56,7 @@ export function Knowledge({
   discardActionDraft,
 }: Tools & {
   tab: string;
+  workspace: string;
   levels: Record<string, number>;
   question: string;
   setQuestion: (question: string) => void;
@@ -576,6 +578,7 @@ The visitor badge limit is 12 badges.`}</code>
             <PassageSearch
               key={`${levels.module}:${levels.docs}:${passageRevision}`}
               api={api}
+              workspace={workspace}
             />
           )}
           {visibleRows.map((r) => (

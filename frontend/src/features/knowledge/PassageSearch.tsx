@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { Tools } from "../platform/Workspace";
+import { validatePassageSource } from "./validatePassageSource";
 
 type Passage = {
   passage: number;
@@ -40,12 +41,77 @@ function isMatches(value: unknown): value is Matches {
     new Set(value.matches.map((row) => row.passage)).size === value.matches.length;
 }
 
-export function PassageSearch({ api }: Pick<Tools, "api">) {
+type VerifiedSource =
+  | { phase: "idle" | "loading" | "unavailable" }
+  | { phase: "ready"; match: Passage; body: string; lines: NonNullable<ReturnType<typeof validatePassageSource>> };
+
+function hasDocumentAccess(value: unknown) {
+  return isRecord(value) && value.live === true && value.subscribed === true &&
+    isRecord(value.levels) &&
+    positiveSafeInteger(value.levels.module) && positiveSafeInteger(value.levels.docs);
+}
+
+export function PassageSearch({ api, workspace }: Pick<Tools, "api"> & { workspace: string }) {
   const [target, setTarget] = useState("");
   const [result, setResult] = useState<Result>({ phase: "idle" });
   const current = useRef<AbortController | null>(null);
+  const sourceRequest = useRef<AbortController | null>(null);
+  const sourceExpiry = useRef<number | null>(null);
+  const [source, setSource] = useState<VerifiedSource>({ phase: "idle" });
+
+  function abortSource() {
+    sourceRequest.current?.abort();
+    sourceRequest.current = null;
+    if (sourceExpiry.current !== null) window.clearTimeout(sourceExpiry.current);
+    sourceExpiry.current = null;
+  }
+
+  function closeSource() {
+    abortSource();
+    setSource({ phase: "idle" });
+  }
+
+  function failSource() {
+    abortSource();
+    setResult({ phase: "idle" });
+    setSource({ phase: "unavailable" });
+  }
+
+  async function openSource(match: Passage) {
+    closeSource();
+    const request = new AbortController();
+    sourceRequest.current = request;
+    setSource({ phase: "loading" });
+    const { signal } = request;
+    const valid = () => sourceRequest.current === request && !signal.aborted;
+    try {
+      const access: unknown = await api("state", {}, undefined, signal);
+      if (!valid()) return;
+      if (!hasDocumentAccess(access)) return failSource();
+      const document: unknown = await api("document", { id: match.doc }, undefined, signal);
+      if (!valid()) return;
+      const lines = validatePassageSource(match, document, workspace);
+      if (!lines || !isRecord(document) || typeof document.body !== "string") return failSource();
+      const listed: unknown = await api("documents", {}, undefined, signal);
+      if (!valid()) return;
+      if (!Array.isArray(listed) || listed.filter((row: unknown) =>
+        isRecord(row) && row.id === match.doc && row.version === match.version &&
+        row.name === match.name).length !== 1) return failSource();
+      const confirmedAccess: unknown = await api("state", {}, undefined, signal);
+      if (!valid()) return;
+      if (!hasDocumentAccess(confirmedAccess)) return failSource();
+      setSource({ phase: "ready", match, body: document.body, lines });
+      // Bound the age of a displayed source without hidden searches or reads.
+      sourceExpiry.current = window.setTimeout(() => {
+        if (valid()) failSource();
+      }, 30_000);
+    } catch {
+      if (valid()) failSource();
+    }
+  }
 
   function clear() {
+    closeSource();
     current.current?.abort();
     current.current = null;
     setResult({ phase: "idle" });
@@ -56,12 +122,13 @@ export function PassageSearch({ api }: Pick<Tools, "api">) {
     window.addEventListener("focus", clear);
     document.addEventListener("visibilitychange", clear);
     return () => {
+      abortSource();
       current.current?.abort();
       current.current = null;
       window.removeEventListener("focus", clear);
       document.removeEventListener("visibilitychange", clear);
     };
-  }, [api]);
+  }, [api, workspace]);
 
   async function search() {
     clear();
@@ -123,10 +190,26 @@ export function PassageSearch({ api }: Pick<Tools, "api">) {
                   {row.section && ` · ${row.section}`}
                 </p>
                 <pre>{row.quote}</pre>
+                <button type="button" onClick={() => void openSource(row)}>Open source</button>
               </li>
             ))}
           </ol>
         </>
+      )}
+      {source.phase === "loading" && <p role="status">Verifying source…</p>}
+      {source.phase === "unavailable" && <p role="alert">Source could not be verified. Search again for current passages.</p>}
+      {source.phase === "ready" && (
+        <section aria-label="Verified passage source">
+          <h4>{source.match.name}</h4>
+          <p>Version {source.match.version} · {source.lines.firstLine === source.lines.lastLine
+            ? `Line ${source.lines.firstLine}`
+            : `Lines ${source.lines.firstLine}–${source.lines.lastLine}`}</p>
+          <pre aria-label="Verified exact quotation">{source.lines.quote}</pre>
+          <h5>Original document text</h5>
+          <pre aria-label="Original document text">{source.body}</pre>
+          <button type="button" onClick={closeSource}>Close source</button>
+          <p>This view closes after 30 seconds or when your search changes.</p>
+        </section>
       )}
     </div>
   );
