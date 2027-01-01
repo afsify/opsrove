@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const { chromium } = createRequire(new URL("../frontend/package.json", import.meta.url))("playwright-core");
 const { port, ca, reviewer, password, citation, quote, file, passageMode } = JSON.parse(readFileSync(0, "utf8"));
-assert.ok(passageMode === undefined || ["owner", "docs-only"].includes(passageMode));
+assert.ok(passageMode === undefined || ["owner", "docs-only", "recovery"].includes(passageMode));
 function tracePhase(label) {
   if (passageMode !== undefined) process.stdout.write(`OPSROVE_STAGE43_PHASE:${label}\n`);
 }
@@ -75,7 +75,7 @@ async function withBrowser(acceptCredentials, task) {
     const context = await browser.newContext({
       serviceWorkers: "block",
       ignoreHTTPSErrors: false,
-      ...(passageMode === "docs-only" ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {}),
+      ...(["docs-only", "recovery"].includes(passageMode) ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {}),
       ...(acceptCredentials ? { httpCredentials: { username: "reviewer", password: reviewer, origin } } : {}),
     });
     const blocked = [];
@@ -90,7 +90,8 @@ async function withBrowser(acceptCredentials, task) {
         req.method() === "POST" &&
           (/^\/api\/(?:login|Cedar\/(?:state|documents|suggestions|citation)|Delta\/state)$/.test(url.pathname) ||
             (passageMode !== undefined && /^\/api\/(?:Cedar\/(?:passage-search|document)|logout)$/.test(url.pathname)) ||
-            (passageMode === "owner" && /^\/api\/Cedar\/(?:upload|remove)$/.test(url.pathname)))
+            (passageMode === "owner" && /^\/api\/Cedar\/(?:upload|remove)$/.test(url.pathname)) ||
+            (passageMode === "recovery" && url.pathname === "/api/Cedar/ask"))
       );
       if (safe) return route.continue();
       blocked.push(true);
@@ -119,7 +120,92 @@ await withBrowser(false, async (page) => {
 });
 
 tracePhase("AUTH_BROWSER");
-if (passageMode !== undefined) {
+if (passageMode === "recovery") {
+  await withBrowser(true, async (page, context) => {
+    const operations = [];
+    const askPayloads = [];
+    const searchPayloads = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (request.method() !== "POST" || !url.pathname.startsWith("/api/")) return;
+      operations.push(url.pathname);
+      if (url.pathname === "/api/Cedar/ask") askPayloads.push(request.postDataJSON());
+      if (url.pathname === "/api/Cedar/passage-search") searchPayloads.push(request.postDataJSON());
+    });
+    const count = op => operations.filter(path => path === "/api/Cedar/" + op).length;
+    tracePhase("AUTH_NAVIGATION");
+    assert.equal((await page.goto(origin)).status(), 200);
+    tracePhase("LOGIN");
+    await page.getByLabel("Local username").fill("Mira");
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("heading", { name: "Team workspace", exact: true }).waitFor();
+    tracePhase("COOKIE");
+    const cookie = (await context.cookies(origin + "/api/session")).find(item => item.name === "opsrove_sid");
+    assert.ok(cookie?.secure && cookie.httpOnly && cookie.sameSite === "Strict");
+    tracePhase("RECOVERY_ASK");
+    await page.getByRole("button", { name: "Q&A", exact: true }).click();
+    const question = "Where should we put the amber parcel tray?";
+    await page.getByLabel("Question", { exact: true }).fill(question);
+    const recoveryButton = page.getByRole("button", { name: "Find matching passages", exact: true });
+    assert.equal(await recoveryButton.count(), 0);
+    await page.getByRole("button", { name: "Find evidence", exact: true }).click();
+    await page.getByRole("heading", { name: "Insufficient evidence", exact: true }).waitFor();
+    assert.deepEqual(askPayloads, [{ question }]);
+    assert.equal(count("passage-search"), 0);
+    assert.equal(count("citation"), 0);
+    tracePhase("RECOVERY_NAVIGATE");
+    await recoveryButton.click();
+    const form = page.getByRole("form", { name: "Passage search" });
+    const field = form.getByLabel("Passage text");
+    const submit = form.getByRole("button", { name: "Find passages", exact: true });
+    await field.waitFor();
+    await page.getByText("Enter a word or exact phrase you want to find. Your earlier question has not been searched again. Matches are not generated answers.", { exact: true }).waitFor();
+    tracePhase("RECOVERY_FOCUS");
+    await page.waitForFunction(() => {
+      const input = document.querySelector('form[aria-label="Passage search"] input[type="search"]');
+      return input !== null && document.activeElement === input;
+    });
+    assert.equal(await field.inputValue(), "");
+    assert.equal(count("passage-search"), 0);
+    assert.equal(count("ask"), 1);
+    tracePhase("RECOVERY_LITERAL");
+    const phrase = "amber parcel tray";
+    await field.fill(phrase);
+    assert.equal(count("passage-search"), 0);
+    await form.getByLabel("Search within").selectOption({ label: "Fictional Amber Recovery.md · Version 1" });
+    assert.equal(count("passage-search"), 0);
+    await submit.click();
+    await page.getByRole("heading", { name: "Matching passages", exact: true }).waitFor();
+    const row = page.getByRole("listitem").filter({ hasText: "Fictional Amber Recovery.md" });
+    assert.equal(await row.count(), 1);
+    const literal = "Place the amber parcel tray on the low shelf.";
+    assert.equal(await row.locator("pre").textContent(), literal);
+    assert.match(await row.textContent(), /Version 1.*Line 2/s);
+    assert.equal(searchPayloads.length, 1);
+    assert.equal(searchPayloads[0].target, phrase);
+    assert.ok(Number.isSafeInteger(searchPayloads[0].id) && searchPayloads[0].id > 0);
+    tracePhase("RECOVERY_SOURCE");
+    await row.getByRole("button", { name: "Open source", exact: true }).click();
+    const source = page.getByRole("region", { name: "Verified passage source", exact: true });
+    await source.waitFor();
+    assert.equal(await source.getByLabel("Verified exact quotation").textContent(), literal);
+    assert.equal(await source.getByLabel("Original document text").textContent(), "# Current\n" + literal + "\n");
+    tracePhase("RECOVERY_RETURN");
+    await page.getByRole("button", { name: "Q&A", exact: true }).click();
+    await page.getByText("Your previous search found insufficient evidence. No new search was run.", { exact: true }).waitFor();
+    assert.equal(await page.getByLabel("Question", { exact: true }).inputValue(), question);
+    assert.equal(await source.count(), 0);
+    assert.deepEqual(askPayloads, [{ question }]);
+    assert.equal(count("passage-search"), 1);
+    assert.equal(count("document"), 1);
+    assert.ok(!operations.some(path => /\/api\/Cedar\/(?:citation|save|actions|action|drop)$/.test(path)));
+    tracePhase("LOGOUT_CLEAR");
+    await page.getByRole("button", { name: "Log out", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+    assert.equal(await recoveryButton.count(), 0);
+  });
+} else if (passageMode !== undefined) {
   await withBrowser(true, async (page, context) => {
     const operations = [];
     page.on("request", (request) => {

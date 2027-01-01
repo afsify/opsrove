@@ -1051,10 +1051,11 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                 stderr=subprocess.DEVNULL, check=True,
             )
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as failure:
-            if passage_mode in ("owner", "docs-only"):
+            if passage_mode in ("owner", "docs-only", "recovery"):
                 allowed = {
                     "TLS_UNTRUSTED", "TLS_IMPORT", "TLS_NO_AUTH", "AUTH_BROWSER",
                     "AUTH_NAVIGATION", "LOGIN", "COOKIE", "FORM_MOUNT",
+                    "RECOVERY_ASK", "RECOVERY_NAVIGATE", "RECOVERY_FOCUS", "RECOVERY_LITERAL", "RECOVERY_SOURCE", "RECOVERY_RETURN",
                     "TYPE_NO_AUTO", "FIRST_SUBMIT", "FIRST_RESULT_COUNT", "FIRST_RESULT_METADATA",
                     "SCOPE_SELECT", "SCOPE_EMPTY", "SCOPE_FILTERED", "SCOPE_CLEAR",
                     "SOURCE_EXPLICIT", "SOURCE_CLOSE", "SOURCE_LATE", "SOURCE_DENIAL", "SOURCE_MISMATCH", "SOURCE_MUTATION_CLEAR",
@@ -1181,6 +1182,54 @@ def check_passage_search_browser(port, ca, reviewer, password, citation, main):
           flush=True)
     print("Stage 45 CI: explicit verified source, actual document and CSRF, stale source closure, mismatch denial and docs-only mobile browser passed", flush=True)
     print("Stage 46 CI: explicit browser scope selection, no auto-search, exact restricted matches, empty and reset on owner desktop and docs-only mobile passed", flush=True)
+
+
+def check_literal_recovery_browser(port, ca, reviewer, password, citation, main):
+    name = "Fictional Amber Recovery.md"
+    literal = "Place the amber parcel tray on the low shelf."
+    doc = None
+    ops = ("ask", "passage-search", "document", "citation", "save", "actions", "action", "drop")
+
+    def snapshot():
+        with main.connect() as runtime:
+            runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
+            counts = tuple(runtime.execute(f"select count(*) n from {table}").fetchone()["n"]
+                           for table in ("citations", "actions"))
+            usage = {r["operation"]: r["total"] for r in runtime.execute(
+                "select operation,total from usage where org=%s and operation=any(%s)",
+                ("Cedar", list(ops)),
+            ).fetchall()}
+            audit = {r["operation"]: r["n"] for r in runtime.execute(
+                "select operation,count(*) n from audit where org=%s and actor=%s and operation=any(%s) group by operation",
+                ("Cedar", "Mira", list(ops)),
+            ).fetchall()}
+            return counts, usage, audit
+
+    before = snapshot()
+    try:
+        with main.connect() as runtime:
+            runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
+            doc = runtime.execute(
+                "insert into documents(org,name,body) values(%s,%s,%s) returning id",
+                ("Cedar", name, "# Current\n" + literal + "\n"),
+            ).fetchone()["id"]
+            runtime.execute(
+                "insert into passages(org,doc,section,first_line,last_line,quote) values(%s,%s,%s,%s,%s,%s)",
+                ("Cedar", doc, "Current", 2, 2, literal),
+            )
+        check_trusted_browser(port, ca, reviewer, password, citation, "recovery")
+        after = snapshot()
+        assert after[0] == before[0]
+        for op in ops:
+            expected = int(op in ("ask", "passage-search", "document"))
+            assert after[1].get(op, 0) == before[1].get(op, 0) + expected
+            assert after[2].get(op, 0) == before[2].get(op, 0) + expected
+    finally:
+        if doc is not None:
+            with main.connect() as runtime:
+                runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
+                assert runtime.execute("delete from documents where org=%s and id=%s", ("Cedar", doc)).rowcount == 1
+    print("Stage 50 CI: unsupported question recovery, explicit blank focused literal search, scoped exact source, restored abstention without re-ask, audit and no answer/action side effects passed", flush=True)
 
 
 def check_direct_tls(env, synthetic_password):
@@ -1321,6 +1370,8 @@ def check_direct_tls(env, synthetic_password):
                 check_trusted_browser(port, ca, reviewer, synthetic_password, answer["citation"])
                 if os.getenv("OPS_CI_STAGE43_DISCOVERY_UI") == "1":
                     check_passage_search_browser(port, ca, reviewer, synthetic_password, answer["citation"], main)
+                if os.getenv("OPS_CI_STAGE50_LITERAL_RECOVERY") == "1":
+                    check_literal_recovery_browser(port, ca, reviewer, synthetic_password, answer["citation"], main)
         finally:
             if process.poll() is None:
                 process.terminate()

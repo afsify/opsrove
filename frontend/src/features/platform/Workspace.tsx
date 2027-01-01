@@ -64,7 +64,7 @@ export function Workspace({ api, run, user, workspace }: Tools & { user: any; wo
   const recheck = useRef<AbortController | null>(null);
   const [restoredAbstention, setRestoredAbstention] = useState(false);
   const [documentTarget, setDocumentTarget] = useState<
-    "library" | "upload" | null
+    "library" | "upload" | "passages" | null
   >(null);
   const [actionDraft, setActionDraft] = useState<EvidenceActionDraft | null>(null);
   const draftAccess = actionDraftAccess(state);
@@ -186,7 +186,7 @@ export function Workspace({ api, run, user, workspace }: Tools & { user: any; wo
     if (next === "staff") run(load);
   }
 
-  function openDocuments(target: "library" | "upload") {
+  function openDocuments(target: "library" | "upload" | "passages") {
     setDocumentTarget(target);
     setFocusQuestion(false);
     setRestoredAbstention(false);

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type Ref } from "react";
 import type { Tools } from "../platform/Workspace";
 import { validatePassageSource } from "./validatePassageSource";
 
@@ -58,8 +58,8 @@ function isDocumentScope(value: unknown): value is DocumentScope {
     positiveSafeInteger(value.version) && typeof value.name === "string" && Boolean(value.name);
 }
 
-export function PassageSearch({ api, workspace, documents }: Pick<Tools, "api"> & {
-  workspace: string; documents: unknown[];
+export function PassageSearch({ api, workspace, documents, inputRef, fromRecovery }: Pick<Tools, "api"> & {
+  workspace: string; documents: unknown[]; inputRef?: Ref<HTMLInputElement>; fromRecovery?: boolean;
 }) {
   const [target, setTarget] = useState("");
   const [scope, setScope] = useState("");
@@ -178,6 +178,7 @@ export function PassageSearch({ api, workspace, documents }: Pick<Tools, "api"> 
     <div>
       <h3>Find passages</h3>
       <p>Search for text from a procedure to find matching source lines.</p>
+      {fromRecovery && <p>Enter a word or exact phrase you want to find. Your earlier question has not been searched again. Matches are not generated answers.</p>}
       <form aria-label="Passage search" onSubmit={(event) => {
         event.preventDefault();
         void search();
@@ -186,6 +187,7 @@ export function PassageSearch({ api, workspace, documents }: Pick<Tools, "api"> 
           Passage text
           <input
             type="search"
+            ref={inputRef}
             required
             maxLength={120}
             value={target}

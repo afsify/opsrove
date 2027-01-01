@@ -27,7 +27,7 @@ type Search =
   | { phase: "error"; retryable: boolean }
   | { phase: "result"; answer: Answer; question: string | null };
 
-type DocumentTarget = "library" | "upload";
+type DocumentTarget = "library" | "upload" | "passages";
 
 // Match names only, against the current workspace's already authorized rows.
 function matchesDocumentName(name: string, filter: string) {
@@ -88,6 +88,7 @@ export function Knowledge({
   const preparationGuide = useRef<HTMLDetailsElement>(null);
   const libraryHeading = useRef<HTMLHeadingElement>(null);
   const librarySearch = useRef<HTMLInputElement>(null);
+  const passageInput = useRef<HTMLInputElement>(null);
   const [documentFilter, setDocumentFilter] = useState("");
   const [libraryLoaded, setLibraryLoaded] = useState(false);
   const [actionSearch, setActionSearch] = useState("");
@@ -193,6 +194,8 @@ export function Knowledge({
         requestAnimationFrame(() => {
           if (documentTarget === "upload" && docsLevel >= 2)
             uploadInput.current?.focus();
+          else if (documentTarget === "passages" && docsLevel >= 1)
+            passageInput.current?.focus();
           else libraryHeading.current?.focus();
         });
     });
@@ -424,9 +427,14 @@ export function Knowledge({
                 Edit question
               </button>
               {docsLevel >= 1 && (
-                <button type="button" onClick={() => openDocuments("library")}>
-                  Browse documents
-                </button>
+                <>
+                  <button type="button" onClick={() => openDocuments("library")}>
+                    Browse documents
+                  </button>
+                  <button type="button" onClick={() => openDocuments("passages")}>
+                    Find matching passages
+                  </button>
+                </>
               )}
               {docsLevel >= 2 && (
                 <button type="button" onClick={() => openDocuments("upload")}>
@@ -434,6 +442,9 @@ export function Knowledge({
                 </button>
               )}
             </div>
+            {docsLevel >= 1 && (
+              <p>Try matching a word or exact phrase from the procedure, instead of asking a question. Matching passages are not answers.</p>
+            )}
             {docsLevel < 2 && (
               <p>
                 Ask your document administrator to add the relevant material.
@@ -582,6 +593,8 @@ The visitor badge limit is 12 badges.`}</code>
               api={api}
               workspace={workspace}
               documents={rows}
+              inputRef={passageInput}
+              fromRecovery={documentTarget === "passages"}
             />
           )}
           {visibleRows.map((r) => (
