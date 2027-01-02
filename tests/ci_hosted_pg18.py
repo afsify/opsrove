@@ -27,6 +27,11 @@ from backend.app.core import db
 def qualify(bin_dir):
     if sys.platform != "linux" or os.getuid() == 0 or os.getenv("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Expected an unprivileged Linux CI job")
+    admission_gate = os.getenv("OPS_CI_STAGE73_ADMISSION_BOUNDARY") == "1"
+    if admission_gate and not all(os.getenv(flag) == "1" for flag in (
+        "OPS_CI_STAGE70_FIXTURE_INVITATION", "OPS_CI_STAGE72_SEALED_REDEMPTION",
+    )):
+        raise RuntimeError("Application admission probe requires the sealed fixture")
     os.umask(0o077)
     for key in tuple(os.environ):
         if key.startswith("PG"):
@@ -154,7 +159,7 @@ def qualify(bin_dir):
                     "-out", wrong_ca)
                 (original / "wrong-ca.key").unlink()
                 from ci_hosted_checks import check_hosted
-                check_hosted(admin, port, ca, wrong_ca, passwords[db.RUNTIME])
+                admission_probe = check_hosted(admin, port, ca, wrong_ca, passwords[db.RUNTIME])
             from ci_provisioner_pg18 import check_provisioning
             check_provisioning(bootstrap, attest, port, ca, wrong_ca, passwords)
             if os.getenv("OPS_CI_STAGE55_BACKUP_RESTORE") == "1":
@@ -162,7 +167,11 @@ def qualify(bin_dir):
                 check_backup_restore(bootstrap, attest, bin_dir, port, ca, passwords)
             if os.getenv("OPS_CI_STAGE70_FIXTURE_INVITATION") == "1":
                 from ci_fixture_invitation_pg18 import check_fixture_pg_invitation
-                check_fixture_pg_invitation(bootstrap, attest, port, ca)
+                fixture_observation = check_fixture_pg_invitation(bootstrap, attest, port, ca)
+            if admission_gate:
+                if not callable(admission_probe) or fixture_observation is None:
+                    raise RuntimeError("Missing authenticated session or committed fixture observation")
+                admission_probe(fixture_observation)
             return True
         finally:
             if target_dir.resolve() != target_dir or target_dir.parent != db.root:

@@ -250,6 +250,7 @@ def exercise(connect, admin, schema):
 def check_fixture_pg_invitation(bootstrap, attest, port, ca):
     if not __debug__ or os.getenv("GITHUB_ACTIONS") != "true":
         raise RuntimeError("Expected hosted synthetic CI with assertions enabled")
+    observation = None
     suffix = secrets.token_hex(8)
     database = "opsrove_invite_fixture_" + suffix
     schema = "invite_fixture_" + suffix
@@ -308,6 +309,11 @@ def check_fixture_pg_invitation(bootstrap, attest, port, ca):
             check_broker_boundary(connect, admin, "broker_fixture_" + suffix, database, roles)
         if sealed_gate:
             from ci_fixture_sealed_redemption import check_sealed_redemption
-            check_sealed_redemption(connect, admin, "sealed_fixture_" + suffix, roles, sealed_owner)
+            sealed_schema = "sealed_fixture_" + suffix
+            check_sealed_redemption(connect, admin, sealed_schema, roles, sealed_owner)
+            if os.getenv("OPS_CI_STAGE73_ADMISSION_BOUNDARY") == "1":
+                from ci_application_admission_boundary import observe_sealed_fixture
+                observation = observe_sealed_fixture(admin, database, sealed_schema)
     print("Stage 70 CI: fixture PostgreSQL grants, two-connection contention, rollback and stale denial passed",
           flush=True)
+    return observation

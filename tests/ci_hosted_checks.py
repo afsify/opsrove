@@ -88,6 +88,8 @@ def check_hosted(admin, port, ca, wrong_ca, password):
         "OPS_DB_SSLMODE": "verify-full",
         "OPS_DB_SSLROOTCERT": str(ca),
     }
+    admission_gate = os.getenv("OPS_CI_STAGE73_ADMISSION_BOUNDARY") == "1"
+    admission_probe = None
     stage = "startup defaults and fail-closed validation"
     print(stage, flush=True)
     check_boot_modes(os.environ | env)
@@ -160,4 +162,8 @@ def check_hosted(admin, port, ca, wrong_ca, password):
         from ci_reviewer_gateway_checks import check_direct_tls
 
         check_direct_tls(env, synthetic, fixture_admin=admin)
+        if admission_gate:
+            from ci_application_admission_boundary import begin_admission_probe
+            admission_probe = begin_admission_probe(main, env, auth.COOKIE, synthetic)
     print("Hosted startup, real PostgreSQL TLS and HTTPS ASGI checks passed", flush=True)
+    return admission_probe
