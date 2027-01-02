@@ -1052,10 +1052,11 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                 stderr=subprocess.DEVNULL, check=True,
             )
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as failure:
-            if passage_mode in ("owner", "docs-only", "recovery", "grant-recovery"):
+            if passage_mode in ("owner", "docs-only", "recovery", "grant-recovery", "manual-actions"):
                 allowed = {
                     "TLS_UNTRUSTED", "TLS_IMPORT", "TLS_NO_AUTH", "AUTH_BROWSER",
                     "AUTH_NAVIGATION", "LOGIN", "COOKIE", "FORM_MOUNT",
+                    "ACTION_DRAFT_DISCARD", "ACTION_DRAFT_SAVE", "ACTION_EDIT_STATUS", "ACTION_FILTER_EXPORT", "ACTION_DELETE",
                     "GRANT_OWNER_LOGIN", "GRANT_MEMBER_LOGIN", "GRANT_INITIAL_SOURCE", "GRANT_REVOKE", "GRANT_STALE_SOURCE",
                     "GRANT_DENY_READS", "GRANT_MEMBERSHIP_DISABLE", "GRANT_MEMBERSHIP_RESTORE",
                     "RECOVERY_ASK", "RECOVERY_NAVIGATE", "RECOVERY_BUSY_GATE", "RECOVERY_ENABLED", "RECOVERY_FOCUS", "RECOVERY_LITERAL", "RECOVERY_SOURCE", "RECOVERY_RETURN",
@@ -1329,6 +1330,45 @@ def check_grant_membership_recovery(port, ca, reviewer, owner_password, citation
     print("Stage 52 CI: actual owner grant revocation cleared member stale source on fresh open, denied all document/evidence requests, membership disable/restore remained tenant-scoped, explicit source re-open and exact audit passed", flush=True)
 
 
+def check_manual_action_lifecycle(port, ca, reviewer, password, citation, main):
+    """Existing fictional citation; no synthetic file uploads or external action."""
+    title = "Fictional manual action 56"
+    tracked = ("ask", "save", "drop", "action", "upload", "remove")
+
+    def snapshot():
+        with main.connect() as runtime:
+            runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
+            counts = tuple(runtime.execute(f"select count(*) n from {table}").fetchone()["n"]
+                           for table in ("documents", "passages", "citations", "actions"))
+            usage = {r["operation"]: r["total"] for r in runtime.execute(
+                "select operation,total from usage where org=%s and operation=any(%s)",
+                ("Cedar", list(tracked)),
+            ).fetchall()}
+            audit = {r["operation"]: r["n"] for r in runtime.execute(
+                "select operation,count(*) n from audit where org=%s and actor=%s and operation=any(%s) group by operation",
+                ("Cedar", "Mira", list(tracked)),
+            ).fetchall()}
+            return counts, usage, audit
+
+    before = snapshot()
+    assert before[0][3] == 0, "Action qualification requires empty fictional action list"
+    try:
+        check_trusted_browser(port, ca, reviewer, password, citation, "manual-actions")
+        after = snapshot()
+        assert after[0] == before[0], "Manual lifecycle left unexpected evidence or action rows"
+        expected = {"ask": 2, "save": 2, "drop": 1, "action": 2}
+        for index in (1, 2):
+            for op in tracked:
+                assert after[index].get(op, 0) == before[index].get(op, 0) + expected.get(op, 0)
+    finally:
+        # Only the named fictional fixture can remain after a browser failure.
+        with main.connect() as runtime:
+            runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
+            runtime.execute("delete from actions where org=%s and title=%s and citation=%s",
+                            ("Cedar", title, citation))
+    print("Stage 56 CI: explicit verified citation draft/discard without writes, manual save/edit, actual persisted action and tenant denial, filtered formula-safe local CSV download, confirmed delete and exact accounting passed", flush=True)
+
+
 def check_direct_tls(env, synthetic_password, fixture_admin=None):
     from backend.app import main
 
@@ -1492,6 +1532,8 @@ def check_direct_tls(env, synthetic_password, fixture_admin=None):
                     return request(port, trust, "GET", path, headers)
 
                 check_subscription_lifecycle(get, send, post, caller, authorized, answer["citation"], main, fixture_admin, auth)
+            if os.getenv("OPS_CI_STAGE56_MANUAL_ACTIONS") == "1":
+                check_manual_action_lifecycle(port, ca, reviewer, synthetic_password, answer["citation"], main)
             if os.getenv("OPS_CI_STAGE51_SESSION_LIFECYCLE") == "1":
                 from backend.app.core import auth
                 from qualify_reviewer_session_lifecycle import check_reviewer_session_lifecycle

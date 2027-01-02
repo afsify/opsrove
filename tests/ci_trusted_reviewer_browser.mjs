@@ -6,7 +6,7 @@ import { join } from "node:path";
 
 const { chromium } = createRequire(new URL("../frontend/package.json", import.meta.url))("playwright-core");
 const { port, ca, reviewer, password, citation, quote, file, passageMode, memberPassword } = JSON.parse(readFileSync(0, "utf8"));
-assert.ok(passageMode === undefined || ["owner", "docs-only", "recovery", "grant-recovery"].includes(passageMode));
+assert.ok(passageMode === undefined || ["owner", "docs-only", "recovery", "grant-recovery", "manual-actions"].includes(passageMode));
 function tracePhase(label) {
   if (passageMode !== undefined) process.stdout.write(`OPSROVE_STAGE43_PHASE:${label}\n`);
 }
@@ -92,7 +92,8 @@ async function withBrowser(acceptCredentials, task) {
             (passageMode !== undefined && /^\/api\/(?:Cedar\/(?:passage-search|document)|logout)$/.test(url.pathname)) ||
             (passageMode === "owner" && /^\/api\/Cedar\/(?:upload|remove)$/.test(url.pathname)) ||
             (passageMode === "recovery" && url.pathname === "/api/Cedar/ask") ||
-            (passageMode === "grant-recovery" && /^\/api\/Cedar\/(?:ask|grant|membership)$/.test(url.pathname)))
+            (passageMode === "grant-recovery" && /^\/api\/Cedar\/(?:ask|grant|membership)$/.test(url.pathname)) ||
+            (passageMode === "manual-actions" && /^\/api\/(?:Cedar\/(?:ask|actions|people|save|action|drop)|Delta\/action)$/.test(url.pathname)))
       );
       if (safe) return route.continue();
       blocked.push(true);
@@ -121,7 +122,155 @@ await withBrowser(false, async (page) => {
 });
 
 tracePhase("AUTH_BROWSER");
-if (passageMode === "grant-recovery") {
+if (passageMode === "manual-actions") {
+  await withBrowser(true, async (page, context) => {
+    const operations = [];
+    const saves = [];
+    const drops = [];
+    page.on("request", request => {
+      const url = new URL(request.url());
+      if (request.method() !== "POST" || !url.pathname.startsWith("/api/")) return;
+      operations.push(url.pathname);
+      if (url.pathname === "/api/Cedar/save") saves.push(request.postDataJSON());
+      if (url.pathname === "/api/Cedar/drop") drops.push(request.postDataJSON());
+    });
+    const count = op => operations.filter(path => path === "/api/Cedar/" + op).length;
+    const invoke = (orgName, op, payload) => page.evaluate(async ({ orgName, op, payload }) => {
+      const session = await fetch("/api/session", { cache: "no-store" });
+      if (session.status !== 200) throw Error("Session unavailable");
+      const { csrf } = await session.json();
+      const response = await fetch("/api/" + orgName + "/" + op, {
+        method: "POST", headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      return { status: response.status, value: await response.json() };
+    }, { orgName, op, payload });
+    tracePhase("AUTH_NAVIGATION");
+    assert.equal((await page.goto(origin)).status(), 200);
+    tracePhase("LOGIN");
+    await page.getByLabel("Local username").fill("Mira");
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("heading", { name: "Team workspace", exact: true }).waitFor();
+    const cookie = (await context.cookies(origin + "/api/session")).find(item => item.name === "opsrove_sid");
+    assert.ok(cookie?.secure && cookie.httpOnly && cookie.sameSite === "Strict");
+    const question = "What is the dock inventory deadline?";
+    const fromAnswer = async () => {
+      await page.getByRole("button", { name: "Q&A", exact: true }).click();
+      await page.getByLabel("Question", { exact: true }).fill(question);
+      await page.getByRole("button", { name: "Find evidence", exact: true }).click();
+      const inline = page.getByRole("button", { name: "Open source [" + citation + "]", exact: true });
+      await inline.waitFor();
+      assert.match(await inline.locator("..").textContent(), /The dock inventory deadline is 18:40/);
+      await inline.click();
+      const evidence = page.getByRole("region", { name: "Source evidence [" + citation + "]", exact: true });
+      await evidence.getByRole("heading", { name: file, exact: true }).waitFor();
+      assert.equal(await evidence.getByLabel("Exact quotation").textContent(), quote);
+      await evidence.getByRole("button", { name: "Create action draft", exact: true }).click();
+      await page.getByRole("heading", { name: "Action draft", exact: true }).waitFor();
+      await page.getByText("From verified source [" + citation + "]. Fill in the work and save when ready.", { exact: true }).waitFor();
+      assert.equal(await page.getByPlaceholder("Title", { exact: true }).inputValue(), "");
+      assert.equal(await page.getByPlaceholder("Describe the work", { exact: true }).inputValue(), "");
+      const source = page.getByLabel("Source citation", { exact: true });
+      assert.equal(await source.inputValue(), String(citation));
+      assert.equal(await source.evaluate(el => el.readOnly), true);
+    };
+    tracePhase("ACTION_DRAFT_DISCARD");
+    await fromAnswer();
+    await page.getByRole("heading", { name: "Manual actions · 0", exact: true }).waitFor();
+    await page.getByText("No actions in this workspace.", { exact: true }).waitFor();
+    assert.equal(count("save"), 0);
+    await page.getByRole("button", { name: "Discard draft", exact: true }).click();
+    await page.getByRole("heading", { name: "New action", exact: true }).waitFor();
+    assert.equal(count("save"), 0);
+
+    tracePhase("ACTION_DRAFT_SAVE");
+    await fromAnswer();
+    const title = "Fictional manual action 56";
+    const description = '=Fictional task, "review"';
+    const titleInput = page.getByPlaceholder("Title", { exact: true });
+    const descriptionInput = page.getByPlaceholder("Describe the work", { exact: true });
+    await titleInput.fill(title);
+    await descriptionInput.fill(description);
+    await page.getByLabel("Action status", { exact: true }).selectOption("open");
+    await page.locator('select[name="assignee"]').selectOption("Mira");
+    assert.equal(count("save"), 0);
+    await page.getByRole("button", { name: "Save action", exact: true }).click();
+    const heading = page.getByRole("heading", { name: title, exact: true });
+    await heading.waitFor();
+    await page.getByRole("heading", { name: "New action", exact: true }).waitFor();
+    const row = heading.locator("..");
+    await row.getByText("Open / Mira", { exact: true }).waitFor();
+    assert.equal(await row.getByText(description, { exact: true }).count(), 1);
+    assert.deepEqual(saves, [{ title, description, status: "open", assignee: "Mira", citation, id: 0 }]);
+    const actions = await invoke("Cedar", "actions", {});
+    assert.equal(actions.status, 200);
+    assert.equal(actions.value.length, 1);
+    const id = actions.value[0].id;
+    assert.ok(Number.isSafeInteger(id) && id > 0);
+    const read = await invoke("Cedar", "action", { id });
+    assert.equal(read.status, 200);
+    assert.deepEqual(read.value, {id, org:"Cedar", title, description, status:"open", assignee:"Mira", citation});
+    assert.equal((await invoke("Delta", "action", { id })).status, 403);
+
+    tracePhase("ACTION_EDIT_STATUS");
+    await row.getByRole("button", { name: "Change status for " + title, exact: true }).click();
+    await page.getByRole("heading", { name: "Edit action", exact: true }).waitFor();
+    assert.equal(await titleInput.inputValue(), title);
+    assert.equal(await descriptionInput.inputValue(), description);
+    await page.getByLabel("Action status", { exact: true }).selectOption("done");
+    assert.equal(count("save"), 1);
+    await page.getByRole("button", { name: "Save action", exact: true }).click();
+    await row.getByText("Done / Mira", { exact: true }).waitFor();
+    assert.equal(count("save"), 2);
+    assert.deepEqual(saves[1], { title, description, status:"done", assignee:"Mira", citation, id });
+    const updated = await invoke("Cedar", "action", { id });
+    assert.deepEqual(updated, {status:200,value:{id,org:"Cedar",title,description,status:"done",assignee:"Mira",citation}});
+
+    tracePhase("ACTION_FILTER_EXPORT");
+    const statusFilter = page.getByLabel("Filter by status", { exact: true });
+    const search = page.getByLabel("Search actions", { exact: true });
+    await search.fill("manual action 56");
+    await statusFilter.selectOption("open");
+    await page.getByText("No actions match your filters.", { exact: true }).waitFor();
+    assert.equal(await heading.count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Download filtered actions CSV", exact: true }).isDisabled(), true);
+    await statusFilter.selectOption("done");
+    await heading.waitFor();
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download filtered actions CSV", exact: true }).click();
+    const download = await downloadPromise;
+    try {
+      assert.equal(download.suggestedFilename(), "opsrove-actions.csv");
+      const stream = await download.createReadStream();
+      assert.ok(stream);
+      const chunks = [];
+      for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+      const expected = '"Title","Description","Status","Assignee"\r\n' +
+        '"Fictional manual action 56","\'=Fictional task, ""review""","done","Mira"\r\n';
+      assert.equal(Buffer.concat(chunks).toString("utf8"), expected);
+      await page.getByText("Download started for 1 action.", { exact: true }).waitFor();
+    } finally {
+      await download.delete();
+    }
+    assert.equal(count("save"), 2);
+    assert.equal(count("drop"), 0);
+    tracePhase("ACTION_DELETE");
+    await page.getByRole("button", { name: "Clear action filters", exact: true }).click();
+    page.once("dialog", dialog => dialog.accept());
+    await row.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByText("No actions in this workspace.", { exact: true }).waitFor();
+    assert.deepEqual(drops, [{id}]);
+    assert.equal((await invoke("Cedar", "action", {id})).status, 404);
+    assert.equal(count("ask"), 2);
+    assert.equal(count("save"), 2);
+    assert.equal(count("drop"), 1);
+    assert.ok(!operations.some(path => /\/api\/Cedar\/(?:upload|remove)$/.test(path)));
+    tracePhase("LOGOUT_CLEAR");
+    await page.getByRole("button", { name: "Log out", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+  });
+} else if (passageMode === "grant-recovery") {
   assert.ok(typeof memberPassword === "string" && memberPassword.length >= 12 && memberPassword !== password);
   const login = async (page, username, pass) => {
     assert.equal((await page.goto(origin)).status(), 200);
