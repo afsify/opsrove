@@ -136,6 +136,21 @@ def question_field(question):
         if (len(subject) <= 44 and not subject.endswith(" responsible role")
                 and not excluded_form_context(subject)):
             return f"{subject} responsible role"
+    return explicit_clock_due_field(question)
+
+
+def explicit_clock_due_field(question):
+    # Only an explicit clock-time due question maps to a literal deadline
+    # field. Do not infer a task name, a date, or a relative time.
+    deadline = re.fullmatch(
+        r"by what time is the ([a-z][a-z0-9]*(?:[ -][a-z0-9]+)*) due\?",
+        question.strip(), re.IGNORECASE | re.ASCII,
+    )
+    if deadline:
+        subject = deadline[1].lower()
+        if (len(subject) <= 51 and not subject.endswith(" deadline")
+                and not excluded_form_context(subject)):
+            return f"{subject} deadline"
     return None
 
 
@@ -322,7 +337,7 @@ def evidence_parts(quote):
     return key.strip().lower(), value.strip()
 
 
-def supported_passage(field, rows):
+def supported_passage(field, rows, *, clock_due=False):
     """Resolve exact evidence without writing a citation or recording an ask."""
     matches = [r for r in rows if field in " ".join(r["quote"].lower().split())]
     if len(matches) != 1:
@@ -357,12 +372,19 @@ def supported_passage(field, rows):
     # clock/duration allowlist (e.g. a time mislabelled as a role).
     if field.endswith((" responsible role", " prerequisite", " required acknowledgement")):
         return None
-    if not re.fullmatch(
+    clock = re.fullmatch(
         r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?: IST)?\.?"
-        r"|(?:0?[1-9]|1[0-2]):[0-5][0-9] (?i:am|pm)\.?"
-        r"|\d+ (?:days?|hours?|minutes?)\.?",
+        r"|(?:0?[1-9]|1[0-2]):[0-5][0-9] (?i:am|pm)\.?",
         value,
-    ):
+    )
+    # Explicit clock-time due questions must not inherit the generic duration
+    # fallback or accept qualified/exceptional time values. Preserve existing
+    # canonical structured deadline lookups, which can specify a duration.
+    if clock_due:
+        return row if clock and field.endswith(" deadline") and not (
+            excluded_form_context(field) or excluded_form_context(row["section"])
+        ) else None
+    if not (clock or re.fullmatch(r"\d+ (?:days?|hours?|minutes?)\.?", value)):
         return None
     return row
 
@@ -499,7 +521,10 @@ def knowledge(a, op, b):
         }
         if field is None:
             return no
-        r = supported_passage(field, c.execute(source + "where p.org=%s", (o,)))
+        r = supported_passage(
+            field, c.execute(source + "where p.org=%s", (o,)),
+            clock_due=explicit_clock_due_field(b.question) == field,
+        )
         if r is None:
             return no
         x = c.execute(
