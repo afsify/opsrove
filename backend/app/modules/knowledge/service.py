@@ -405,7 +405,7 @@ PASSAGE_SEARCH_LIMIT = 20
 PASSAGE_SEARCH_QUERY_LIMIT = 120
 
 
-def passage_search(a, target, doc_id=None):
+def passage_search(a, target, doc_id=None, target_also=None):
     a.require("docs", 1)
     query = target.strip()
     check(
@@ -415,6 +415,17 @@ def passage_search(a, target, doc_id=None):
     )
     where = "where p.org=%s and strpos(lower(p.quote), lower(%s::text)) > 0 "
     params = (a.o, query)
+    if target_also is not None:
+        also = target_also.strip()
+        check(
+            bool(also) and len(target_also) <= PASSAGE_SEARCH_QUERY_LIMIT and target_also.isprintable(),
+            422,
+            "Use 1 to 120 printable characters for additional passage text",
+        )
+        # Both independently supplied phrases must occur in the same stored
+        # passage. This is literal intersection, never semantic inference.
+        where += "and strpos(lower(p.quote), lower(%s::text)) > 0 "
+        params += (also,)
     if doc_id is not None:
         check(type(doc_id) is int and 0 < doc_id < 2**53, 422, "Invalid passage search document")
         # The same tenant-bound transaction and document permission apply to the
@@ -432,7 +443,10 @@ def passage_search(a, target, doc_id=None):
 def knowledge(a, op, b):
     c, o = a.c, a.o
     if op == "passage-search":
-        return passage_search(a, b.target, b.id if "id" in b.model_fields_set else None)
+        return passage_search(
+            a, b.target, b.id if "id" in b.model_fields_set else None,
+            b.target_also if "target_also" in b.model_fields_set else None,
+        )
     if op in ("documents", "document", "remove"):
         a.require("docs", 3 if op == "remove" else 1)
         if op == "documents":

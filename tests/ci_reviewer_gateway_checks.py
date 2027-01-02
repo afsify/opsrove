@@ -758,9 +758,11 @@ def check_passage_search(send, post, authorized, main):
 
     calls = 0
 
-    def search(term, doc=None):
+    def search(term, doc=None, also=None):
         nonlocal calls
         payload = {"target": term} if doc is None else {"target": term, "id": doc}
+        if also is not None:
+            payload["target_also"] = also
         status, _, body = post(path, payload, authorized)
         assert status == 200, "Literal passage discovery failed"
         calls += 1
@@ -798,6 +800,12 @@ def check_passage_search(send, post, authorized, main):
         assert result["truncated"] is False and len(result["matches"]) == 1
         evidence(result["matches"][0], primary, name, 2, literal)
         assert search("MIXED_50% [tray].", primary) == result
+        assert search("[tray].", primary, " mixed_50% ") == result
+        assert search("[tray].", also="MIXED_50%") == result
+        assert search("MIXED_50%", primary, "MIXEDx50a") == {"matches": [], "truncated": False}
+        assert search("[tray].", also="Foreign-only Stage42 needle") == {"matches": [], "truncated": False}
+        for invalid_also in ("", "   ", "\nneedle", "needle\t", "x" * 121, None, 7, True, ["tray"]):
+            assert post(path, {"target": "[tray].", "target_also": invalid_also}, authorized)[0] == 422
         for invalid in (0, -1, True, 1.5, "7", 2**53, None):
             assert post(path, {"target": "MIXED_50%", "id": invalid}, authorized)[0] == 422
         foreign_status, _, foreign_body = post(path, {"target": "MIXED_50%", "id": foreign}, authorized)
@@ -810,6 +818,9 @@ def check_passage_search(send, post, authorized, main):
         assert post("/api/Delta/passage-search", {"target": "MIXED_50%"}, authorized)[0] == 403
         no_csrf = {key: value for key, value in authorized.items() if key.lower() != "x-csrf-token"}
         assert post(path, {"target": "MIXED_50%"}, no_csrf)[0] == 403
+        assert post(path, {"target": "[tray].", "target_also": "MIXED_50%"}, no_csrf)[0] == 403
+        assert post("/api/Delta/passage-search", {"target": "[tray].", "target_also": "MIXED_50%"}, authorized)[0] == 403
+        assert post(path, {"target": "[tray].", "target_also": "MIXED_50%", "id": foreign}, authorized)[0] == 404
 
         # Revoke the synthetic owner's document grant inside this disposable
         # database only, and restore the original value even on assertion failure.
@@ -831,9 +842,11 @@ def check_passage_search(send, post, authorized, main):
             set_grants(docs=0)
             assert post(path, {"target": "MIXED_50%"}, authorized)[0] == 403
             assert post(path, {"target": "MIXED_50%", "id": primary}, authorized)[0] == 403
+            assert post(path, {"target": "[tray].", "target_also": "MIXED_50%"}, authorized)[0] == 403
             set_grants(docs=1, qa=0)
             assert search("MIXED_50% [tray].") == result
             assert search("MIXED_50% [tray].", primary) == result
+            assert search("[tray].", primary, "MIXED_50%") == result
             set_grants(module=0)
             assert post(path, {"target": "MIXED_50%"}, authorized)[0] == 403
         finally:
@@ -849,6 +862,10 @@ def check_passage_search(send, post, authorized, main):
             evidence(row, capped, capped_name, number, quote)
         extra = upload("Fictional Extra Search.md", [marker + " 21."])
         assert search(marker) == {"matches": twenty["matches"], "truncated": True}
+        narrowed = search(marker, also="21.")
+        assert narrowed["truncated"] is False and len(narrowed["matches"]) == 1
+        evidence(narrowed["matches"][0], extra, "Fictional Extra Search.md", 2, marker + " 21.")
+        assert search(marker, capped, "21.") == {"matches": [], "truncated": False}
         assert search(marker, capped) == twenty
         assert search(marker, primary) == {"matches": [], "truncated": False}
         scoped_extra = search(marker, extra)
@@ -879,6 +896,7 @@ def check_passage_search(send, post, authorized, main):
     print("Stage 42 CI: literal matches, exact lines, cap, tenant and grant denial, metering, audit and abstention passed",
           flush=True)
     print("Stage 46 CI: explicit document scope, exact metadata, scope-specific cap, foreign/deleted denial, strict input and audit passed", flush=True)
+    print("Stage 57 CI: two independent literal phrases intersect in the same stored passage before scope/cap; exact metadata, foreign/CSRF/grant/invalid denial and accounting passed", flush=True)
 
 
 def check_passage_source_validation(send, post, authorized, main):
@@ -1065,6 +1083,7 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                     "RECOVERY_ASK", "RECOVERY_NAVIGATE", "RECOVERY_BUSY_GATE", "RECOVERY_ENABLED", "RECOVERY_FOCUS", "RECOVERY_LITERAL", "RECOVERY_SOURCE", "RECOVERY_RETURN",
                     "TYPE_NO_AUTO", "FIRST_SUBMIT", "FIRST_RESULT_COUNT", "FIRST_RESULT_METADATA",
                     "SCOPE_SELECT", "SCOPE_EMPTY", "SCOPE_FILTERED", "SCOPE_CLEAR",
+                    "MULTI_LITERAL", "MULTI_LITERAL_EMPTY", "MULTI_LITERAL_CLEAR",
                     "SOURCE_EXPLICIT", "SOURCE_CLOSE", "SOURCE_LATE", "SOURCE_DENIAL", "SOURCE_MISMATCH", "SOURCE_MUTATION_CLEAR",
                     "FIRST_RESULT_QUOTE", "VIEWER_ROLE", "VIEWER_QA_DENIED", "VIEWER_RETURN",
                     "EMPTY_RESULT", "CAP_SEARCH", "CAP_RESULTS", "LATE_ROUTE_SETUP",
@@ -1199,6 +1218,7 @@ def check_passage_search_browser(port, ca, reviewer, password, citation, main):
           flush=True)
     print("Stage 45 CI: explicit verified source, actual document and CSRF, stale source closure, mismatch denial and docs-only mobile browser passed", flush=True)
     print("Stage 46 CI: explicit browser scope selection, no auto-search, exact restricted matches, empty and reset on owner desktop and docs-only mobile passed", flush=True)
+    print("Stage 57 CI: explicit two-phrase narrowing, exact source open, no auto-search, empty intersection and clear on owner desktop and docs-only mobile passed", flush=True)
 
 
 def check_literal_recovery_browser(port, ca, reviewer, password, citation, main):

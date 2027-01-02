@@ -62,6 +62,7 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
   workspace: string; documents: unknown[]; inputRef?: Ref<HTMLInputElement>; fromRecovery?: boolean;
 }) {
   const [target, setTarget] = useState("");
+  const [targetAlso, setTargetAlso] = useState("");
   const [scope, setScope] = useState("");
   const choices = documents.filter(isDocumentScope);
   const selected = choices.find(row => String(row.id) === scope);
@@ -151,13 +152,17 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
 
   async function search() {
     clear();
-    if (!target.trim() || target.length > 120 || (scope && !selected)) return;
+    if (!target.trim() || target.length > 120 || targetAlso.length > 120 || (scope && !selected)) return;
     const request = new AbortController();
     current.current = request;
     setResult({ phase: "loading" });
     try {
-      const value: unknown = await api("passage-search",
-        selected ? { target, id: selected.id } : { target }, undefined, request.signal);
+      const payload = {
+        target,
+        ...(targetAlso.trim() ? { target_also: targetAlso } : {}),
+        ...(selected ? { id: selected.id } : {}),
+      };
+      const value: unknown = await api("passage-search", payload, undefined, request.signal);
       if (request.signal.aborted || current.current !== request) return;
       if (!isMatches(value) || (selected && !value.matches.every(row =>
         row.doc === selected.id && row.name === selected.name && row.version === selected.version))) {
@@ -197,6 +202,19 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
             }}
           />
         </label>
+        <label>
+          Also contains (optional)
+          <input
+            type="text"
+            maxLength={120}
+            value={targetAlso}
+            onChange={(event) => {
+              clear();
+              setTargetAlso(event.target.value);
+            }}
+          />
+        </label>
+        <p>When an additional phrase is entered, both phrases must appear in the same stored passage. This is not a generated answer.</p>
         <label>
           Search within
           <select value={scope} onChange={(event) => {

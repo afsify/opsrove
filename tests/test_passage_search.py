@@ -87,3 +87,38 @@ class PassageSearch(unittest.TestCase):
             service.knowledge(access, "passage-search", Input(target="tray", id=0))
         self.assertEqual(failure.exception.status_code, 422)
         access.c.execute.assert_not_called()
+
+
+    def test_two_literal_phrases_are_parameterized_and_intersect_before_scope_cap(self):
+        access = Mock(o="Fictional Cedar")
+        access.c.execute.return_value.fetchone.return_value = {"id": 7}
+        stored = {"passage": 9, "doc": 7, "quote": "Check FICTIONAL_50% blue tray."}
+        access.c.execute.return_value.fetchall.return_value = [stored]
+        payload = Input(target=" blue tray ", target_also=" FICTIONAL_50% ", id=7)
+        self.assertEqual(service.knowledge(access, "passage-search", payload),
+                         {"matches": [stored], "truncated": False})
+        check_doc, search_doc = access.c.execute.call_args_list
+        self.assertEqual(check_doc.args, ("select id from documents where org=%s and id=%s", (access.o, 7)))
+        sql, params = search_doc.args
+        self.assertEqual(sql.count("strpos(lower(p.quote), lower(%s::text)) > 0"), 2)
+        self.assertIn("and p.doc=%s order by p.doc, p.first_line, p.id limit %s", sql)
+        self.assertNotIn("FICTIONAL_50%", sql)
+        self.assertEqual(params, (access.o, "blue tray", "FICTIONAL_50%", 7, 21))
+
+    def test_explicit_invalid_additional_phrase_never_reads(self):
+        for value in ("", "   ", "\nneedle", "needle\t", "needle\x00", "x" * 121):
+            with self.subTest(value=value):
+                access = Mock(o="Fictional Cedar")
+                with self.assertRaises(HTTPException) as failure:
+                    service.passage_search(access, "tray", target_also=value)
+                self.assertEqual(failure.exception.status_code, 422)
+                access.c.execute.assert_not_called()
+
+    def test_two_phrase_search_still_requires_docs_before_read(self):
+        access = Mock(o="Fictional Delta")
+        access.require.side_effect = HTTPException(403)
+        with self.assertRaises(HTTPException) as failure:
+            service.knowledge(access, "passage-search", Input(target="tray", target_also="blue"))
+        self.assertEqual(failure.exception.status_code, 403)
+        access.require.assert_called_once_with("docs", 1)
+        access.c.execute.assert_not_called()
