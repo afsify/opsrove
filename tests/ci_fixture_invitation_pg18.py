@@ -78,7 +78,7 @@ def fixture_ddl(admin, schema, writer):
     """, writer=sql.Identifier(writer))
 
 
-def redeem(connection, schema, target, generation, *, fail_after=None):
+def redeem(connection, schema, target, generation, *, fail_after=None, now=NOW):
     def checkpoint(step):
         if fail_after == step:
             raise InjectedFailure("Synthetic transaction failure")
@@ -108,7 +108,7 @@ def redeem(connection, schema, target, generation, *, fail_after=None):
         accepted = accept_invitation(
             invitation, issuer, TargetState(org=principal["org"], principal=principal["principal"],
                                             active=principal["active"], has_membership=member is not None),
-            org=ORG, principal=target, generation=generation, now=NOW,
+            org=ORG, principal=target, generation=generation, now=now,
         )
         execute(connection, schema, "insert into {ns}.memberships(org,principal,role) values (%s,%s,%s)",
                 params + (accepted.role,))
@@ -254,6 +254,10 @@ def check_fixture_pg_invitation(bootstrap, attest, port, ca):
     database = "opsrove_invite_fixture_" + suffix
     schema = "invite_fixture_" + suffix
     roles = {actor: f"invite_{actor}_{suffix}" for actor in ("writer", "outsider")}
+    broker_gate = os.getenv("OPS_CI_STAGE71_FIXTURE_BROKER") == "1"
+    if broker_gate:
+        for actor in ("broker", "proof_writer", "actor", "other"):
+            roles[actor] = f"invite_{actor}_{suffix}"
     passwords = {actor: secrets.token_urlsafe(48) for actor in roles}
     with bootstrap("postgres") as admin:
         attest(admin, "postgres", "opsrove")
@@ -291,5 +295,8 @@ def check_fixture_pg_invitation(bootstrap, attest, port, ca):
             admin.execute("revoke all on schema public from public")
             fixture_ddl(admin, schema, roles["writer"])
         exercise(connect, admin, schema)
+        if broker_gate:
+            from ci_fixture_invitation_broker import check_broker_boundary
+            check_broker_boundary(connect, admin, "broker_fixture_" + suffix, database, roles)
     print("Stage 70 CI: fixture PostgreSQL grants, two-connection contention, rollback and stale denial passed",
           flush=True)
