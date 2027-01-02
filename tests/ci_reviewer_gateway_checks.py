@@ -758,11 +758,13 @@ def check_passage_search(send, post, authorized, main):
 
     calls = 0
 
-    def search(term, doc=None, also=None):
+    def search(term, doc=None, also=None, any_phrase=False):
         nonlocal calls
         payload = {"target": term} if doc is None else {"target": term, "id": doc}
         if also is not None:
             payload["target_also"] = also
+        if any_phrase:
+            payload["match_any"] = True
         status, _, body = post(path, payload, authorized)
         assert status == 200, "Literal passage discovery failed"
         calls += 1
@@ -804,6 +806,16 @@ def check_passage_search(send, post, authorized, main):
         assert search("[tray].", also="MIXED_50%") == result
         assert search("MIXED_50%", primary, "MIXEDx50a") == {"matches": [], "truncated": False}
         assert search("[tray].", also="Foreign-only Stage42 needle") == {"matches": [], "truncated": False}
+        alternatives = search("MIXED_50%", primary, "MIXEDx50a", any_phrase=True)
+        assert alternatives["truncated"] is False and len(alternatives["matches"]) == 2
+        evidence(alternatives["matches"][0], primary, name, 2, literal)
+        evidence(alternatives["matches"][1], primary, name, 3, near)
+        # The OR is contained inside both the current tenant and scope.
+        assert search("MIXED_50%", also="Foreign-only Stage42 needle", any_phrase=True) == result
+        assert search("Foreign-only Stage42 needle", primary, "not found", any_phrase=True) == {"matches": [], "truncated": False}
+        assert post(path, {"target": "MIXED_50%", "match_any": True}, authorized)[0] == 422
+        for invalid_mode in ("true", 1, None, ["any"]):
+            assert post(path, {"target": "MIXED_50%", "target_also": "MIXEDx50a", "match_any": invalid_mode}, authorized)[0] == 422
         for invalid_also in ("", "   ", "\nneedle", "needle\t", "x" * 121, None, 7, True, ["tray"]):
             assert post(path, {"target": "[tray].", "target_also": invalid_also}, authorized)[0] == 422
         for invalid in (0, -1, True, 1.5, "7", 2**53, None):
@@ -821,6 +833,10 @@ def check_passage_search(send, post, authorized, main):
         assert post(path, {"target": "[tray].", "target_also": "MIXED_50%"}, no_csrf)[0] == 403
         assert post("/api/Delta/passage-search", {"target": "[tray].", "target_also": "MIXED_50%"}, authorized)[0] == 403
         assert post(path, {"target": "[tray].", "target_also": "MIXED_50%", "id": foreign}, authorized)[0] == 404
+        any_payload = {"target": "MIXED_50%", "target_also": "MIXEDx50a", "match_any": True}
+        assert post(path, any_payload, no_csrf)[0] == 403
+        assert post("/api/Delta/passage-search", any_payload, authorized)[0] == 403
+        assert post(path, any_payload | {"id": foreign}, authorized)[0] == 404
 
         # Revoke the synthetic owner's document grant inside this disposable
         # database only, and restore the original value even on assertion failure.
@@ -843,10 +859,12 @@ def check_passage_search(send, post, authorized, main):
             assert post(path, {"target": "MIXED_50%"}, authorized)[0] == 403
             assert post(path, {"target": "MIXED_50%", "id": primary}, authorized)[0] == 403
             assert post(path, {"target": "[tray].", "target_also": "MIXED_50%"}, authorized)[0] == 403
+            assert post(path, any_payload, authorized)[0] == 403
             set_grants(docs=1, qa=0)
             assert search("MIXED_50% [tray].") == result
             assert search("MIXED_50% [tray].", primary) == result
             assert search("[tray].", primary, "MIXED_50%") == result
+            assert search("MIXED_50%", primary, "MIXEDx50a", any_phrase=True) == alternatives
             set_grants(module=0)
             assert post(path, {"target": "MIXED_50%"}, authorized)[0] == 403
         finally:
@@ -866,6 +884,11 @@ def check_passage_search(send, post, authorized, main):
         assert narrowed["truncated"] is False and len(narrowed["matches"]) == 1
         evidence(narrowed["matches"][0], extra, "Fictional Extra Search.md", 2, marker + " 21.")
         assert search(marker, capped, "21.") == {"matches": [], "truncated": False}
+        union = search(marker + " 20.", also=marker + " 21.", any_phrase=True)
+        assert union["truncated"] is False and len(union["matches"]) == 2
+        evidence(union["matches"][0], capped, capped_name, 21, marker + " 20.")
+        evidence(union["matches"][1], extra, "Fictional Extra Search.md", 2, marker + " 21.")
+        assert search(marker + " 20.", capped, marker + " 21.", any_phrase=True) == {"matches": union["matches"][:1], "truncated": False}
         assert search(marker, capped) == twenty
         assert search(marker, primary) == {"matches": [], "truncated": False}
         scoped_extra = search(marker, extra)
@@ -897,6 +920,7 @@ def check_passage_search(send, post, authorized, main):
           flush=True)
     print("Stage 46 CI: explicit document scope, exact metadata, scope-specific cap, foreign/deleted denial, strict input and audit passed", flush=True)
     print("Stage 57 CI: two independent literal phrases intersect in the same stored passage before scope/cap; exact metadata, foreign/CSRF/grant/invalid denial and accounting passed", flush=True)
+    print("Stage 58 CI: explicitly chosen literal alternatives union before cap, strict parenthesized tenant/scope, exact quotes, invalid/foreign/grant/CSRF denial and accounting passed", flush=True)
 
 
 def check_passage_source_validation(send, post, authorized, main):
@@ -1084,6 +1108,7 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                     "TYPE_NO_AUTO", "FIRST_SUBMIT", "FIRST_RESULT_COUNT", "FIRST_RESULT_METADATA",
                     "SCOPE_SELECT", "SCOPE_EMPTY", "SCOPE_FILTERED", "SCOPE_CLEAR",
                     "MULTI_LITERAL", "MULTI_LITERAL_EMPTY", "MULTI_LITERAL_CLEAR",
+                    "LITERAL_ALTERNATIVE", "LITERAL_ALTERNATIVE_SOURCE", "LITERAL_ALTERNATIVE_RESET",
                     "SOURCE_EXPLICIT", "SOURCE_CLOSE", "SOURCE_LATE", "SOURCE_DENIAL", "SOURCE_MISMATCH", "SOURCE_MUTATION_CLEAR",
                     "FIRST_RESULT_QUOTE", "VIEWER_ROLE", "VIEWER_QA_DENIED", "VIEWER_RETURN",
                     "EMPTY_RESULT", "CAP_SEARCH", "CAP_RESULTS", "LATE_ROUTE_SETUP",
@@ -1219,6 +1244,7 @@ def check_passage_search_browser(port, ca, reviewer, password, citation, main):
     print("Stage 45 CI: explicit verified source, actual document and CSRF, stale source closure, mismatch denial and docs-only mobile browser passed", flush=True)
     print("Stage 46 CI: explicit browser scope selection, no auto-search, exact restricted matches, empty and reset on owner desktop and docs-only mobile passed", flush=True)
     print("Stage 57 CI: explicit two-phrase narrowing, exact source open, no auto-search, empty intersection and clear on owner desktop and docs-only mobile passed", flush=True)
+    print("Stage 58 CI: explicit alternatives mode, exact distinct source lines, no auto-search, source clear, default reset on owner desktop and docs-only mobile passed", flush=True)
 
 
 def check_literal_recovery_browser(port, ca, reviewer, password, citation, main):

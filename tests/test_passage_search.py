@@ -122,3 +122,29 @@ class PassageSearch(unittest.TestCase):
         self.assertEqual(failure.exception.status_code, 403)
         access.require.assert_called_once_with("docs", 1)
         access.c.execute.assert_not_called()
+
+
+    def test_explicit_alternatives_keep_tenant_and_scope_outside_or_predicates(self):
+        access = Mock(o="Fictional Cedar")
+        access.c.execute.return_value.fetchone.return_value = {"id": 7}
+        rows = [{"passage": 8}, {"passage": 9}]
+        access.c.execute.return_value.fetchall.return_value = rows
+        payload = Input(target=" FICTIONAL_50% ", target_also="Blue tray", match_any=True, id=7)
+        self.assertEqual(service.knowledge(access, "passage-search", payload),
+                         {"matches": rows, "truncated": False})
+        check_doc, search_doc = access.c.execute.call_args_list
+        self.assertEqual(check_doc.args, ("select id from documents where org=%s and id=%s", (access.o, 7)))
+        sql, params = search_doc.args
+        self.assertIn("where p.org=%s and (strpos(lower(p.quote), lower(%s::text)) > 0 "
+                      "or strpos(lower(p.quote), lower(%s::text)) > 0) and p.doc=%s ", sql)
+        self.assertEqual(params, (access.o, "FICTIONAL_50%", "Blue tray", 7, 21))
+        self.assertNotIn("FICTIONAL_50%", sql)
+
+    def test_alternatives_without_two_valid_phrases_do_not_read(self):
+        for also in (None, "", "   ", "needle\t", "x" * 121):
+            with self.subTest(also=also):
+                access = Mock(o="Fictional Cedar")
+                with self.assertRaises(HTTPException) as failure:
+                    service.passage_search(access, "tray", target_also=also, match_any=True)
+                self.assertEqual(failure.exception.status_code, 422)
+                access.c.execute.assert_not_called()

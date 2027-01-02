@@ -63,6 +63,7 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
 }) {
   const [target, setTarget] = useState("");
   const [targetAlso, setTargetAlso] = useState("");
+  const [matchAny, setMatchAny] = useState(false);
   const [scope, setScope] = useState("");
   const choices = documents.filter(isDocumentScope);
   const selected = choices.find(row => String(row.id) === scope);
@@ -152,7 +153,8 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
 
   async function search() {
     clear();
-    if (!target.trim() || target.length > 120 || targetAlso.length > 120 || (scope && !selected)) return;
+    if (!target.trim() || target.length > 120 || targetAlso.length > 120 ||
+        (matchAny && !targetAlso.trim()) || (scope && !selected)) return;
     const request = new AbortController();
     current.current = request;
     setResult({ phase: "loading" });
@@ -160,6 +162,7 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
       const payload = {
         target,
         ...(targetAlso.trim() ? { target_also: targetAlso } : {}),
+        ...(matchAny ? { match_any: true } : {}),
         ...(selected ? { id: selected.id } : {}),
       };
       const value: unknown = await api("passage-search", payload, undefined, request.signal);
@@ -203,7 +206,7 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
           />
         </label>
         <label>
-          Also contains (optional)
+          {matchAny ? "Alternative phrase" : "Also contains (optional)"}
           <input
             type="text"
             maxLength={120}
@@ -211,10 +214,25 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
             onChange={(event) => {
               clear();
               setTargetAlso(event.target.value);
+              if (!event.target.value.trim()) setMatchAny(false);
             }}
           />
         </label>
-        <p>When an additional phrase is entered, both phrases must appear in the same stored passage. This is not a generated answer.</p>
+        <label>
+          <input
+            type="checkbox"
+            checked={matchAny}
+            disabled={!targetAlso.trim()}
+            onChange={(event) => {
+              clear();
+              setMatchAny(event.target.checked);
+            }}
+          />
+          Match either phrase
+        </label>
+        <p>{matchAny
+          ? "A passage matches if it contains either of the two literal phrases. No synonyms are generated."
+          : "When an additional phrase is entered, both phrases must appear in the same stored passage."} This is not a generated answer.</p>
         <label>
           Search within
           <select value={scope} onChange={(event) => {

@@ -19,6 +19,7 @@ class Input(BaseModel):
     id: int = Field(0, ge=0, lt=2**53)
     target: str = ""
     target_also: str = ""
+    match_any: bool = False
     active: bool = False
     area: Literal["module", "docs", "qa", "actions"] = "module"
     level: int = Field(0, ge=0, le=3)
