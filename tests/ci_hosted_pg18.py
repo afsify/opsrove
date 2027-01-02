@@ -157,6 +157,9 @@ def qualify(bin_dir):
                 check_hosted(admin, port, ca, wrong_ca, passwords[db.RUNTIME])
             from ci_provisioner_pg18 import check_provisioning
             check_provisioning(bootstrap, attest, port, ca, wrong_ca, passwords)
+            if os.getenv("OPS_CI_STAGE55_BACKUP_RESTORE") == "1":
+                from ci_backup_restore_pg18 import check_backup_restore
+                check_backup_restore(bootstrap, attest, bin_dir, port, ca, passwords)
             return True
         finally:
             if target_dir.resolve() != target_dir or target_dir.parent != db.root:
