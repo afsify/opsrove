@@ -255,6 +255,10 @@ def check_fixture_pg_invitation(bootstrap, attest, port, ca):
     schema = "invite_fixture_" + suffix
     roles = {actor: f"invite_{actor}_{suffix}" for actor in ("writer", "outsider")}
     broker_gate = os.getenv("OPS_CI_STAGE71_FIXTURE_BROKER") == "1"
+    sealed_gate = os.getenv("OPS_CI_STAGE72_SEALED_REDEMPTION") == "1"
+    if sealed_gate and not broker_gate:
+        raise RuntimeError("Sealed fixture requires the prior broker gate")
+    sealed_owner = "invite_sealed_owner_" + suffix
     if broker_gate:
         for actor in ("broker", "proof_writer", "actor", "other"):
             roles[actor] = f"invite_{actor}_{suffix}"
@@ -263,6 +267,10 @@ def check_fixture_pg_invitation(bootstrap, attest, port, ca):
         attest(admin, "postgres", "opsrove")
         admin.execute(sql.SQL("create database {} owner opsrove template template0").format(sql.Identifier(database)))
         admin.execute(sql.SQL("revoke all on database {} from public").format(sql.Identifier(database)))
+        if sealed_gate:
+            admin.execute(sql.SQL(
+                "create role {} nologin noinherit nosuperuser nocreaterole nocreatedb noreplication nobypassrls"
+            ).format(sql.Identifier(sealed_owner)))
         for actor, role in roles.items():
             verifier = admin.pgconn.encrypt_password(passwords[actor].encode(), role.encode(), b"scram-sha-256")
             admin.execute(sql.SQL(
@@ -298,5 +306,8 @@ def check_fixture_pg_invitation(bootstrap, attest, port, ca):
         if broker_gate:
             from ci_fixture_invitation_broker import check_broker_boundary
             check_broker_boundary(connect, admin, "broker_fixture_" + suffix, database, roles)
+        if sealed_gate:
+            from ci_fixture_sealed_redemption import check_sealed_redemption
+            check_sealed_redemption(connect, admin, "sealed_fixture_" + suffix, roles, sealed_owner)
     print("Stage 70 CI: fixture PostgreSQL grants, two-connection contention, rollback and stale denial passed",
           flush=True)
