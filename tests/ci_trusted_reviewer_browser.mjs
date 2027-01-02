@@ -5,8 +5,8 @@ import { createRequire } from "node:module";
 import { join } from "node:path";
 
 const { chromium } = createRequire(new URL("../frontend/package.json", import.meta.url))("playwright-core");
-const { port, ca, reviewer, password, citation, quote, file, passageMode } = JSON.parse(readFileSync(0, "utf8"));
-assert.ok(passageMode === undefined || ["owner", "docs-only", "recovery"].includes(passageMode));
+const { port, ca, reviewer, password, citation, quote, file, passageMode, memberPassword } = JSON.parse(readFileSync(0, "utf8"));
+assert.ok(passageMode === undefined || ["owner", "docs-only", "recovery", "grant-recovery"].includes(passageMode));
 function tracePhase(label) {
   if (passageMode !== undefined) process.stdout.write(`OPSROVE_STAGE43_PHASE:${label}\n`);
 }
@@ -91,7 +91,8 @@ async function withBrowser(acceptCredentials, task) {
           (/^\/api\/(?:login|Cedar\/(?:state|documents|suggestions|citation)|Delta\/state)$/.test(url.pathname) ||
             (passageMode !== undefined && /^\/api\/(?:Cedar\/(?:passage-search|document)|logout)$/.test(url.pathname)) ||
             (passageMode === "owner" && /^\/api\/Cedar\/(?:upload|remove)$/.test(url.pathname)) ||
-            (passageMode === "recovery" && url.pathname === "/api/Cedar/ask"))
+            (passageMode === "recovery" && url.pathname === "/api/Cedar/ask") ||
+            (passageMode === "grant-recovery" && /^\/api\/Cedar\/(?:ask|grant|membership)$/.test(url.pathname)))
       );
       if (safe) return route.continue();
       blocked.push(true);
@@ -120,7 +121,131 @@ await withBrowser(false, async (page) => {
 });
 
 tracePhase("AUTH_BROWSER");
-if (passageMode === "recovery") {
+if (passageMode === "grant-recovery") {
+  assert.ok(typeof memberPassword === "string" && memberPassword.length >= 12 && memberPassword !== password);
+  const login = async (page, username, pass) => {
+    assert.equal((await page.goto(origin)).status(), 200);
+    await page.getByLabel("Local username").fill(username);
+    await page.getByLabel("Password").fill(pass);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("heading", { name: "Team workspace", exact: true }).waitFor();
+  };
+  const profile = page => page.evaluate(async () => {
+    const response = await fetch("/api/session", { cache: "no-store" });
+    if (response.status !== 200) throw Error("Session unavailable");
+    const value = await response.json();
+    return { name: value.name, orgs: value.orgs };
+  });
+  const invoke = (page, orgName, op, payload = {}) => page.evaluate(async ({ orgName, op, payload }) => {
+    const session = await fetch("/api/session", { cache: "no-store" });
+    if (session.status !== 200) throw Error("Session unavailable");
+    const { csrf } = await session.json();
+    const response = await fetch("/api/" + orgName + "/" + op, {
+      method: "POST", headers: { "X-CSRF-Token": csrf, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    return { status: response.status, value: await response.json() };
+  }, { orgName, op, payload });
+  const logout = async page => {
+    await page.getByRole("button", { name: "Log out", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+  };
+  tracePhase("GRANT_OWNER_LOGIN");
+  await withBrowser(true, async (owner) => {
+    await login(owner, "Mira", password);
+    assert.deepEqual(await profile(owner), { name: "Mira", orgs: ["Cedar"] });
+    tracePhase("GRANT_MEMBER_LOGIN");
+    await withBrowser(true, async (member, context) => {
+      await login(member, "Sam", memberPassword);
+      assert.deepEqual(await profile(member), { name: "Sam", orgs: ["Cedar", "Delta"] });
+      const cookie = (await context.cookies(origin + "/api/session")).find(item => item.name === "opsrove_sid");
+      assert.ok(cookie?.secure && cookie.httpOnly && cookie.sameSite === "Strict");
+      const baseline = await invoke(member, "Cedar", "state");
+      const delta = await invoke(member, "Delta", "state");
+      assert.equal(baseline.status, 200);
+      assert.equal(baseline.value.role, "admin");
+      assert.equal(baseline.value.levels.docs, 3);
+      assert.equal(delta.status, 200);
+      const priorCitation = await invoke(member, "Cedar", "citation", { id: citation });
+      assert.equal(priorCitation.status, 200);
+      assert.equal(priorCitation.value.quote, quote);
+
+      const form = member.getByRole("form", { name: "Passage search" });
+      const field = form.getByLabel("Passage text");
+      const submit = form.getByRole("button", { name: "Find passages", exact: true });
+      const source = member.getByRole("region", { name: "Verified passage source", exact: true });
+      const item = member.getByRole("listitem").filter({ hasText: "Fictional Grant Lifecycle.md" });
+      const literal = "The amber shelf deadline is 06:35.";
+      const term = "amber shelf deadline";
+      const ops = [];
+      member.on("request", request => {
+        const url = new URL(request.url());
+        if (request.method() === "POST" && url.pathname.startsWith("/api/"))
+          ops.push(url.pathname);
+      });
+      const discover = async () => {
+        await field.fill(term);
+        await submit.click();
+        await member.getByRole("heading", { name: "Matching passages", exact: true }).waitFor();
+        assert.equal(await item.count(), 1);
+        assert.equal(await item.locator("pre").textContent(), literal);
+        await item.getByRole("button", { name: "Open source", exact: true }).click();
+        await source.waitFor();
+        assert.equal(await source.getByLabel("Verified exact quotation").textContent(), literal);
+      };
+      tracePhase("GRANT_INITIAL_SOURCE");
+      await discover();
+      const docs = await invoke(member, "Cedar", "documents");
+      assert.equal(docs.status, 200);
+      const row = docs.value.find(d => d.name === "Fictional Grant Lifecycle.md");
+      assert.ok(Number.isSafeInteger(row?.id) && row.id > 0);
+      const grant = level => invoke(owner, "Cedar", "grant", { target: "Sam", area: "docs", level });
+      const membership = active => invoke(owner, "Cedar", "membership", { target: "Sam", role: "admin", active });
+      tracePhase("GRANT_REVOKE");
+      const revoke = await grant(0);
+      assert.deepEqual(revoke, { status: 200, value: true });
+      const state = await invoke(member, "Cedar", "state");
+      assert.equal(state.status, 200);
+      assert.equal(state.value.levels.docs, 0);
+      tracePhase("GRANT_STALE_SOURCE");
+      // Existing source is bounded by expiry/focus; a deliberate fresh
+      // open after actual grant revocation must clear the stale source/match.
+      await item.getByRole("button", { name: "Open source", exact: true }).click();
+      await member.getByText("Source could not be verified. Search again for current passages.", { exact: true }).waitFor();
+      assert.equal(await source.count(), 0);
+      assert.equal(await item.count(), 0);
+      tracePhase("GRANT_DENY_READS");
+      for (const [op, payload] of [
+        ["documents", {}], ["document", { id: row.id }],
+        ["passage-search", { target: term, id: row.id }],
+        ["suggestions", { id: row.id }], ["ask", { question: "What is the amber shelf deadline?" }],
+        ["citation", { id: citation }],
+      ]) assert.equal((await invoke(member, "Cedar", op, payload)).status, 403);
+      assert.deepEqual(await invoke(member, "Delta", "state"), delta);
+      tracePhase("GRANT_MEMBERSHIP_DISABLE");
+      assert.deepEqual(await membership(false), { status: 200, value: true });
+      assert.deepEqual(await profile(member), { name: "Sam", orgs: ["Delta"] });
+      assert.equal((await invoke(member, "Cedar", "state")).status, 403);
+      assert.equal((await invoke(member, "Cedar", "document", { id: row.id })).status, 403);
+      assert.deepEqual(await invoke(member, "Delta", "state"), delta);
+      tracePhase("GRANT_MEMBERSHIP_RESTORE");
+      assert.deepEqual(await membership(true), { status: 200, value: true });
+      assert.deepEqual(await grant(3), { status: 200, value: true });
+      assert.deepEqual(await profile(member), { name: "Sam", orgs: ["Cedar", "Delta"] });
+      assert.deepEqual(await invoke(member, "Cedar", "state"), baseline);
+      assert.equal(await source.count(), 0);
+      assert.equal(await item.count(), 0);
+      await discover();
+      assert.equal(ops.filter(path => path === "/api/Cedar/passage-search").length, 3);
+      assert.equal(ops.filter(path => path === "/api/Cedar/ask").length, 1);
+      assert.ok(!ops.some(path => /\/api\/Cedar\/(?:save|actions|action|drop)$/.test(path)));
+      tracePhase("LOGOUT_CLEAR");
+      await logout(member);
+      assert.equal(await source.count(), 0);
+    });
+    await logout(owner);
+  });
+} else if (passageMode === "recovery") {
   await withBrowser(true, async (page, context) => {
     const operations = [];
     const askPayloads = [];
