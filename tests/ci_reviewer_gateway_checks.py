@@ -1547,6 +1547,241 @@ def check_passage_search(send, post, authorized, main):
     print("Stage 58 CI: explicitly chosen literal alternatives union before cap, strict parenthesized tenant/scope, exact quotes, invalid/foreign/grant/CSRF denial and accounting passed", flush=True)
 
 
+def check_passage_token_search(send, post, authorized, main):
+    """Explicit ASCII-token discovery on genuine HTTPS and tenant-bound PostgreSQL."""
+    op = "passage-token-search"
+    path = f"/api/Cedar/{op}"
+    docs = []
+    foreign = None
+    calls = 0
+    name_a = "Fictional Amber Token64.md"
+    name_b = "Fictional Violet Token64.md"
+    lines_a = ("  Amber64, TRAY64! ", "Tray64 tray64 tray64.",
+               "amber64x tray640.", "amber64.", "Amber64 / tray64.")
+    lines_b = ("Tray64, amber64.", "amber64 tray640.", "tray64ish amber640.")
+
+    def scope(runtime, org):
+        runtime.execute("select set_config('opsrove.tenant_id', %s, true)", (org,))
+
+    def upload(name, lines):
+        body = "# Current\n" + "\n".join(lines) + "\n"
+        payload = body.encode()
+        assert len(payload) <= 65536
+        status, _, response = send(
+            "POST", f"/api/Cedar/upload?name={name.replace(' ', '%20')}",
+            authorized | {"Content-Type": "application/octet-stream"}, payload)
+        assert status == 200, "Token search fixture upload failed"
+        identifier = json.loads(response)["id"]
+        docs.append(identifier)
+        return identifier
+
+    def remove(doc):
+        assert post("/api/Cedar/remove", {"id": doc}, authorized)[0] == 200
+        docs.remove(doc)
+
+    def snapshot():
+        with main.connect() as runtime:
+            scope(runtime, "Cedar")
+            counts = tuple(runtime.execute(f"select count(*) n from {table}").fetchone()["n"]
+                           for table in ("citations", "actions"))
+            usage = runtime.execute(
+                "select coalesce(sum(total),0) n from usage where org=%s and operation=%s",
+                ("Cedar", op)).fetchone()["n"]
+            audit = runtime.execute(
+                "select count(*) n from audit where org=%s and actor=%s and operation=%s",
+                ("Cedar", "Mira", op)).fetchone()["n"]
+            return counts, usage, audit
+
+    def search(target, doc=None):
+        nonlocal calls
+        payload = {"target": target} if doc is None else {"target": target, "id": doc}
+        status, _, body = post(path, payload, authorized)
+        assert status == 200, "Explicit token search failed"
+        calls += 1
+        result = json.loads(body)
+        assert set(result) == {"matches", "truncated"}
+        assert type(result["truncated"]) is bool and isinstance(result["matches"], list)
+        assert len(result["matches"]) <= 20
+        assert len({row["passage"] for row in result["matches"]}) == len(result["matches"])
+        return result
+
+    def evidence(row, doc, filename, line, quote, section="Current"):
+        assert set(row) == {"passage", "doc", "name", "version", "section", "first_line", "last_line", "quote"}
+        assert type(row["passage"]) is int and row["passage"] > 0
+        assert (row["doc"], row["name"], row["version"], row["section"], row["first_line"],
+                row["last_line"], row["quote"]) == (doc, filename, 1, section, line, line, quote)
+
+    def seed_large_scope(name, lines):
+        # Only synthetic rows in the existing disposable runtime; a single
+        # batch statement prevents unrelated HTTP bulk-upload timing from
+        # determining the token-search qualification.
+        body = "\n".join(lines) + "\n"
+        assert len(body.encode()) <= 65536
+        with main.connect() as runtime:
+            scope(runtime, "Cedar")
+            doc = runtime.execute(
+                "insert into documents(org,name,body) values(%s,%s,%s) returning id",
+                ("Cedar", name, body)).fetchone()["id"]
+            assert runtime.execute(
+                "insert into passages(org,doc,section,first_line,last_line,quote) "
+                "select %s,%s,%s,ordinal::int,ordinal::int,quote "
+                "from unnest(%s::text[]) with ordinality as fixture(quote,ordinal)",
+                ("Cedar", doc, "Main", lines)).rowcount == len(lines)
+        docs.append(doc)
+        return doc
+
+    def passage_count(doc):
+        with main.connect() as runtime:
+            scope(runtime, "Cedar")
+            return runtime.execute("select count(*) n from passages where org=%s and doc=%s",
+                                   ("Cedar", doc)).fetchone()["n"]
+
+    try:
+        primary = upload(name_a, lines_a)
+        secondary = upload(name_b, lines_b)
+        with main.connect() as runtime:
+            scope(runtime, "Delta")
+            foreign_quote = "Amber64 tray64 foreignneedle64."
+            foreign = runtime.execute(
+                "insert into documents(org,name,body) values(%s,%s,%s) returning id",
+                ("Delta", "Fictional Foreign Token64.md", "# Current\n" + foreign_quote + "\n"),
+            ).fetchone()["id"]
+            runtime.execute(
+                "insert into passages(org,doc,section,first_line,last_line,quote) values(%s,%s,%s,%s,%s,%s)",
+                ("Delta", foreign, "Current", 2, 2, foreign_quote))
+        before = snapshot()
+        ranked = search("AMBER64 tray64")
+        assert not ranked["truncated"] and len(ranked["matches"]) == 6
+        expected = (
+            (primary, name_a, 2, lines_a[0]), (primary, name_a, 6, lines_a[4]),
+            (secondary, name_b, 2, lines_b[0]), (primary, name_a, 3, lines_a[1]),
+            (primary, name_a, 5, lines_a[3]), (secondary, name_b, 3, lines_b[1]),
+        )
+        for row, args in zip(ranked["matches"], expected):
+            evidence(row, *args)
+        # Both duplicate query terms and repeated source words leave distinct
+        # coverage unchanged. Ordering ties use document, line and passage ID.
+        assert search("  tray64 AMBER64 amber64 ") == ranked
+        scoped = search("amber64 tray64", primary)
+        assert scoped == {"matches": [row for row in ranked["matches"] if row["doc"] == primary], "truncated": False}
+        assert search("foreignneedle64") == {"matches": [], "truncated": False}
+        assert search("absenttoken64") == {"matches": [], "truncated": False}
+        near = search("amber64x", primary)
+        assert not near["truncated"] and len(near["matches"]) == 1
+        evidence(near["matches"][0], primary, name_a, 4, lines_a[2])
+        max_query = " ".join(("amber64", "b" * 16, "c" * 17, "d" * 17, "e" * 17, "f" * 17))
+        assert len(max_query) == 96 and search(max_query) == search("amber64")
+        assert post(path, {"target": max_query + "f"}, authorized)[0] == 422
+        foreign_status, _, foreign_body = post(path, {"target": "amber64", "id": foreign}, authorized)
+        absent_status, _, absent_body = post(path, {"target": "amber64", "id": 2**53 - 1}, authorized)
+        assert foreign_status == absent_status == 404 and json.loads(foreign_body) == json.loads(absent_body)
+        for invalid in (0, -1, True, 1.5, "7", 2**53, None):
+            assert post(path, {"target": "amber64", "id": invalid}, authorized)[0] == 422
+        for invalid in ("", "   ", "a", "x" * 25, "aa bb cc dd ee ff gg", "x" * 97,
+                        "amber64-tray64", "amber64_tray64", "amber64\ttray64", "amber64\ntray64",
+                        "café", "amber64 OR tray64", "not amber64", "never tray64",
+                        "no amber64", "without amber64", "except amber64", "but amber64",
+                        "exclude amber64", "excluding amber64", "amber64 and tray64"):
+            assert post(path, {"target": invalid}, authorized)[0] == 422
+        for options in ({"target_also": ""}, {"target_also": "tray64"}, {"match_any": False}, {"match_any": True}):
+            assert post(path, {"target": "amber64"} | options, authorized)[0] == 422
+        assert post("/api/Delta/passage-token-search", {"target": "amber64"}, authorized)[0] == 403
+        no_csrf = {key: value for key, value in authorized.items() if key.lower() != "x-csrf-token"}
+        assert post(path, {"target": "amber64"}, no_csrf)[0] == 403
+
+        key = ("Cedar", "Mira")
+        sql = "update permissions set level=%s where org=%s and person=%s and module='knowledge' and area=%s"
+        with main.connect() as runtime:
+            grants = {r["area"]: r["level"] for r in runtime.execute(
+                "select area,level from permissions where org=%s and person=%s and module='knowledge' and area in ('docs','qa','module')", key).fetchall()}
+        assert grants == {"docs": 3, "qa": 3, "module": 3}
+
+        def set_grants(**levels):
+            with main.connect() as runtime:
+                for area, level in levels.items():
+                    assert runtime.execute(sql, (level, *key, area)).rowcount == 1
+
+        try:
+            set_grants(docs=0)
+            assert post(path, {"target": "amber64"}, authorized)[0] == 403
+            assert post(path, {"target": "amber64", "id": primary}, authorized)[0] == 403
+            set_grants(docs=1, qa=0)
+            assert search("amber64 tray64") == ranked
+            assert search("amber64 tray64", primary) == scoped
+            set_grants(module=0)
+            assert post(path, {"target": "amber64"}, authorized)[0] == 403
+        finally:
+            set_grants(**grants)
+
+        cap_lines = tuple(f"capmarker64 {number:02d}." for number in range(1, 21))
+        cap_name = "Fictional Token Cap64.md"
+        capped = upload(cap_name, cap_lines)
+        twenty = search("capmarker64")
+        assert not twenty["truncated"] and len(twenty["matches"]) == 20
+        for number, (row, quote) in enumerate(zip(twenty["matches"], cap_lines), 2):
+            evidence(row, capped, cap_name, number, quote)
+        extra_name = "Fictional Token Extra64.md"
+        extra = upload(extra_name, ["capmarker64 21."])
+        assert search("capmarker64") == {"matches": twenty["matches"], "truncated": True}
+        assert search("capmarker64", capped) == twenty
+        extra_result = search("capmarker64", extra)
+        assert not extra_result["truncated"] and len(extra_result["matches"]) == 1
+        evidence(extra_result["matches"][0], extra, extra_name, 2, "capmarker64 21.")
+        remove(extra)
+        assert post(path, {"target": "capmarker64", "id": extra}, authorized)[0] == 404
+        assert search("capmarker64") == twenty
+
+        # Synthetic bulk fixture, no schema or privilege change. Actual API
+        # queries on exactly 4096 vs 4097 stored passages exercise the
+        # bounded complete-scope fail-closed behavior.
+        bound_name = "Fictional Token Scope64.md"
+        bound_lines = ["boundary64"] + [f"pad64 {n:04d}" for n in range(1, 4096)]
+        boundary = seed_large_scope(bound_name, bound_lines)
+        assert passage_count(boundary) == 4096
+        at_limit = search("boundary64", boundary)
+        assert not at_limit["truncated"] and len(at_limit["matches"]) == 1
+        evidence(at_limit["matches"][0], boundary, bound_name, 1, "boundary64", section="Main")
+        # All-documents scope exceeds the bound even though the query itself
+        # is selective; it may not silently rank a partial authorized corpus.
+        assert post(path, {"target": "amber64"}, authorized)[0] == 422
+        too_large = seed_large_scope("Fictional Token Scope Overflow64.md", bound_lines + ["boundary64 extra"])
+        assert passage_count(too_large) == 4097
+        assert post(path, {"target": "boundary64", "id": too_large}, authorized)[0] == 422
+        assert search("boundary64", boundary) == at_limit
+        remove(too_large)
+        remove(boundary)
+        assert search("amber64 tray64") == ranked
+
+        # The separate existing literal mode still performs exact contiguous
+        # matching and AND/OR filters, not token ranking; Q&A still abstains
+        # on this unanswerable search target and creates no evidence.
+        literal_path = "/api/Cedar/passage-search"
+        status, _, body = post(literal_path, {"target": "AMBER64, TRAY64!", "id": primary}, authorized)
+        assert status == 200
+        literal = json.loads(body)
+        assert not literal["truncated"] and len(literal["matches"]) == 1
+        evidence(literal["matches"][0], primary, name_a, 2, lines_a[0])
+        payload = {"target": "amber64", "target_also": "tray64", "id": primary}
+        status, _, body = post(literal_path, payload, authorized)
+        assert status == 200 and len(json.loads(body)["matches"]) == 3
+        status, _, body = post(literal_path, payload | {"match_any": True}, authorized)
+        assert status == 200 and len(json.loads(body)["matches"]) == 5
+        status, _, body = post("/api/Cedar/ask", {"question": "What is the amber64 tray64?"}, authorized)
+        assert status == 200 and json.loads(body) == {"answer": None, "reason": "No single explicit fact supports this question."}
+        after = snapshot()
+        assert after[0] == before[0], "Token discovery or abstention created answer/action content"
+        assert after[1:] == (before[1] + calls, before[2] + calls), "Token discovery accounting mismatch"
+    finally:
+        for doc in reversed(docs[:]):
+            remove(doc)
+        if foreign is not None:
+            with main.connect() as runtime:
+                scope(runtime, "Delta")
+                assert runtime.execute("delete from documents where org=%s and id=%s",
+                                       ("Delta", foreign)).rowcount == 1
+    print("Stage 64 CI: distinct ASCII token coverage, punctuation and exact quotes, stable rank, result and complete-scope bounds, tenant/grant/CSRF/invalid denial, unchanged literal and Q&A, no side effects and exact accounting passed", flush=True)
+
+
 def check_passage_source_validation(send, post, authorized, main):
     """Qualify the pure validator against genuine authenticated document responses."""
     name = "Fictional Source44.md"
@@ -2196,6 +2431,8 @@ def check_direct_tls(env, synthetic_password, fixture_admin=None):
                     check_mixed_sop_holdout(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE42_DISCOVERY") == "1":
                     check_passage_search(send, post, authorized, main)
+                if os.getenv("OPS_CI_STAGE64_TOKEN_SEARCH") == "1":
+                    check_passage_token_search(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE44_VALIDATOR") == "1":
                     check_passage_source_validation(send, post, authorized, main)
             if os.getenv("OPS_CI_STAGE37_BROWSER") == "1":

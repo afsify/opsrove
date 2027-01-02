@@ -495,6 +495,9 @@ def suggestions(a, doc_id=None):
 
 PASSAGE_SEARCH_LIMIT = 20
 PASSAGE_SEARCH_QUERY_LIMIT = 120
+TOKEN_PASSAGE_QUERY_LIMIT = 96
+TOKEN_PASSAGE_SCOPE_LIMIT = 4096
+TOKEN_PASSAGE_OPERATORS = {"and", "or", "not", "no", "never", "without", "except", "but", "exclude", "excluding"}
 
 
 def passage_search(a, target, doc_id=None, target_also=None, match_any=False):
@@ -538,6 +541,50 @@ def passage_search(a, target, doc_id=None, target_also=None, match_any=False):
     return {"matches": rows[:PASSAGE_SEARCH_LIMIT], "truncated": len(rows) > PASSAGE_SEARCH_LIMIT}
 
 
+def passage_token_search(a, target, doc_id=None, *, literal_options=False):
+    a.require("docs", 1)
+    check(not literal_options, 422, "Token search does not accept literal phrase options")
+    tokens = target.lower().split(" ")
+    tokens = [token for token in tokens if token]
+    check(
+        len(target) <= TOKEN_PASSAGE_QUERY_LIMIT
+        and 1 <= len(tokens) <= 6
+        and target.isascii()
+        and all(re.fullmatch(r"[a-z0-9]{2,24}", token) and token not in TOKEN_PASSAGE_OPERATORS
+                for token in tokens),
+        422,
+        "Provide one to six ASCII words or numbers without operators",
+    )
+    where = "where p.org=%s "
+    params = (a.o,)
+    if doc_id is not None:
+        check(type(doc_id) is int and 0 < doc_id < 2**53, 422, "Invalid passage search document")
+        one(a.c.execute("select id from documents where org=%s and id=%s", (a.o, doc_id)).fetchone())
+        where += "and p.doc=%s "
+        params += (doc_id,)
+
+    # Bound the authorized scope before tokenizing. Never rank a partial scope.
+    rows = a.c.execute(
+        "with scoped as materialized (" + source + where + "limit %s), "
+        "scope_count as (select count(*) as scope_size from scoped) "
+        "select c.scope_size, ranked.* from scope_count c left join lateral ("
+        "select scoped.*, hits.coverage from scoped cross join lateral ("
+        "select count(*) as coverage from unnest(%s::text[]) as wanted(term) "
+        "where wanted.term = any(regexp_split_to_array(lower(scoped.quote collate \"C\"), '[^a-z0-9]+'))"
+        ") hits where c.scope_size <= %s and hits.coverage > 0 "
+        "order by hits.coverage desc, doc, first_line, passage limit %s"
+        ") ranked on true order by ranked.coverage desc, ranked.doc, ranked.first_line, ranked.passage",
+        params + (TOKEN_PASSAGE_SCOPE_LIMIT + 1, list(dict.fromkeys(tokens)),
+                  TOKEN_PASSAGE_SCOPE_LIMIT, PASSAGE_SEARCH_LIMIT + 1),
+    ).fetchall()
+    check(rows[0]["scope_size"] <= TOKEN_PASSAGE_SCOPE_LIMIT, 422, "Choose a smaller document scope")
+    matches = [
+        {key: value for key, value in row.items() if key not in ("scope_size", "coverage")}
+        for row in rows if row["passage"] is not None
+    ]
+    return {"matches": matches[:PASSAGE_SEARCH_LIMIT], "truncated": len(matches) > PASSAGE_SEARCH_LIMIT}
+
+
 def knowledge(a, op, b):
     c, o = a.c, a.o
     if op == "passage-search":
@@ -545,6 +592,11 @@ def knowledge(a, op, b):
             a, b.target, b.id if "id" in b.model_fields_set else None,
             b.target_also if "target_also" in b.model_fields_set else None,
             b.match_any,
+        )
+    if op == "passage-token-search":
+        return passage_token_search(
+            a, b.target, b.id if "id" in b.model_fields_set else None,
+            literal_options=bool({"target_also", "match_any"} & b.model_fields_set),
         )
     if op in ("documents", "document", "remove"):
         a.require("docs", 3 if op == "remove" else 1)
