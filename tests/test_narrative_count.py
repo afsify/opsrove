@@ -113,3 +113,69 @@ class NarrativeCount(unittest.TestCase):
         ):
             row = passage(quote)
             self.assertIs(service.supported_passage(field, [row]), row)
+
+
+    def test_natural_capacity_question_matches_exact_subject_and_count_unit(self):
+        cases = (
+            ("How many boxes can the parcel shelf hold?", "parcel shelf", "boxes", "12 boxes"),
+            ("HOW MANY PACKAGES CAN THE LABEL-BIN HOLD?", "label-bin", "packages", "1 package"),
+        )
+        for question, subject, unit, value in cases:
+            with self.subTest(question=question):
+                field = subject + " capacity"
+                self.assertEqual(service.question_field(question), field)
+                self.assertEqual(service.explicit_capacity_question(question), (field, unit))
+                quote = f"The {field} is {value}."
+                row = passage(quote)
+                self.assertIs(service.supported_passage(field, [row], capacity_unit=unit), row)
+                access = Mock(o="Fictional Cedar")
+                access.c.execute.side_effect = [[row], SimpleNamespace(fetchone=lambda: {"id": 31})]
+                self.assertEqual(service.knowledge(access, "ask", SimpleNamespace(question=question)),
+                                 {"answer": quote + " [31]", "citation": 31})
+                self.assertEqual([c.args for c in access.require.call_args_list], [("qa", 2), ("docs", 1)])
+                self.assertEqual(access.c.execute.call_args_list[0].args[1], (access.o,))
+
+    def test_natural_capacity_near_misses_do_not_guess_subject_or_safety(self):
+        for question in (
+            "How many boxes can we put on the parcel shelf?",
+            "How many visitors can the reception hold?",
+            "How many crates can the parcel shelf hold?",
+            "How many boxes can the parcel shelf or label-bin hold?",
+            "How many items can the fire evacuation area hold?",
+            "How many boxes can the parcel shelf hold if approved?",
+            "How many boxes can the parcel shelf hold",
+            "How many boxes can the " + "a" * 52 + " hold?",
+        ):
+            with self.subTest(question=question):
+                access = Mock(o="Fictional Cedar")
+                result = service.knowledge(access, "ask", SimpleNamespace(question=question))
+                self.assertEqual(result, {"answer": None, "reason": "No single explicit fact supports this question."})
+                access.c.execute.assert_not_called()
+
+    def test_natural_capacity_rejects_wrong_unit_type_limit_qualifier_and_conflict(self):
+        field = service.question_field("How many boxes can the parcel shelf hold?")
+        quote = "The parcel shelf capacity is 12 boxes."
+        for rows in (
+            [passage(quote.replace("boxes", "items"))],
+            [passage(quote.replace("capacity", "limit"))],
+            [passage(quote.replace("is", "is not"))],
+            [passage(quote[:-1] + " if approved.")],
+            [passage(quote.replace("12 boxes", "0 boxes"))],
+            [passage(quote, section="Exceptions")],
+            [passage(field + ": 4 hours")],
+            [passage(field + ": 12 boxes")],
+            [passage(quote), passage(quote.replace("12 boxes", "13 boxes"), doc=2)],
+        ):
+            with self.subTest(rows=rows):
+                self.assertIsNone(service.supported_passage(field, rows, capacity_unit="boxes"))
+                access = Mock(o="Fictional Cedar")
+                access.c.execute.return_value = rows
+                result = service.knowledge(access, "ask", SimpleNamespace(question="How many boxes can the parcel shelf hold?"))
+                self.assertIsNone(result["answer"])
+                self.assertEqual(access.c.execute.call_count, 1)
+
+    def test_existing_canonical_count_does_not_require_natural_unit(self):
+        field = "parcel shelf capacity"
+        row = passage("The parcel shelf capacity is 12 items.")
+        self.assertIs(service.supported_passage(field, [row]), row)
+        self.assertIsNone(service.supported_passage(field, [row], capacity_unit="boxes"))

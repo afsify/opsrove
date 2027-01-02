@@ -136,7 +136,26 @@ def question_field(question):
         if (len(subject) <= 44 and not subject.endswith(" responsible role")
                 and not excluded_form_context(subject)):
             return f"{subject} responsible role"
-    return explicit_clock_due_field(question)
+    deadline = explicit_clock_due_field(question)
+    if deadline is not None:
+        return deadline
+    capacity = explicit_capacity_question(question)
+    return capacity[0] if capacity else None
+
+
+def explicit_capacity_question(question):
+    # The question explicitly names a physical count unit and exact subject.
+    # Do not infer capacity from a separate limit or convert measurement units.
+    result = re.fullmatch(
+        r"how many (badges|items|packages|boxes) can the ([a-z][a-z0-9]*(?:[ -][a-z0-9]+)*) hold\?",
+        question.strip(), re.IGNORECASE | re.ASCII,
+    )
+    if result:
+        unit, subject = result[1].lower(), result[2].lower()
+        if (len(subject) <= 51 and not subject.endswith((" capacity", " limit"))
+                and not excluded_form_context(subject)):
+            return f"{subject} capacity", unit
+    return None
 
 
 def explicit_clock_due_field(question):
@@ -337,7 +356,7 @@ def evidence_parts(quote):
     return key.strip().lower(), value.strip()
 
 
-def supported_passage(field, rows, *, clock_due=False):
+def supported_passage(field, rows, *, clock_due=False, capacity_unit=None):
     """Resolve exact evidence without writing a citation or recording an ask."""
     matches = [r for r in rows if field in " ".join(r["quote"].lower().split())]
     if len(matches) != 1:
@@ -352,6 +371,18 @@ def supported_passage(field, rows, *, clock_due=False):
         return None
     if ":" not in row["quote"] and DURATION_QUALIFIER.search(row["section"]):
         return None
+    # A natural physical-capacity question demands both an explicit capacity
+    # sentence and its requested unit. No structured clock/duration fallback,
+    # count conversion, visitor occupancy inference or partial unit match.
+    if capacity_unit is not None:
+        units = {"badges": ("badge", "badges"), "items": ("item", "items"),
+                 "packages": ("package", "packages"), "boxes": ("box", "boxes")}
+        count = NARRATIVE_COUNT.fullmatch(row["quote"])
+        return row if (count and field.endswith(" capacity")
+                       and capacity_unit in units
+                       and count[2].rsplit(" ", 1)[-1] in units[capacity_unit]
+                       and not excluded_form_context(field)
+                       and not excluded_form_context(row["section"])) else None
     # Counts are admitted only through the complete sentence grammar.
     # The structured value allowlist below remains specific to clocks and durations.
     if NARRATIVE_COUNT.fullmatch(row["quote"]):
@@ -521,9 +552,11 @@ def knowledge(a, op, b):
         }
         if field is None:
             return no
+        capacity = explicit_capacity_question(b.question)
         r = supported_passage(
             field, c.execute(source + "where p.org=%s", (o,)),
             clock_due=explicit_clock_due_field(b.question) == field,
+            capacity_unit=capacity[1] if capacity and capacity[0] == field else None,
         )
         if r is None:
             return no

@@ -584,6 +584,162 @@ def check_deadline_due_question(send, post, authorized, main):
     print("Stage 60 CI: two novel clock-due questions, exact narrative and structured citation, near-miss/date/duration/invalid/negation/conflict abstention, foreign/grant/CSRF denial and accounting passed", flush=True)
 
 
+def check_capacity_hold_question(send, post, authorized, main):
+    """Independent fictional physical capacity questions with explicit count units."""
+    docs = []
+    foreign_doc = None
+    calls = {"ask": 0, "citation": 0}
+    filename = "Fictional Ochre Tray Capacity61.md"
+    first = "The ochre parcel shelf capacity is 12 boxes."
+    second = "The violet label-bin capacity is 1 package."
+    q1 = "How many boxes can the ochre parcel shelf hold?"
+    q2 = "How many packages can the violet label-bin hold?"
+    no = {"answer": None, "reason": "No single explicit fact supports this question."}
+
+    def scope(runtime, org):
+        runtime.execute("select set_config('opsrove.tenant_id', %s, true)", (org,))
+
+    def snapshot():
+        with main.connect() as runtime:
+            scope(runtime, "Cedar")
+            counts = tuple(runtime.execute(f"select count(*) n from {table}").fetchone()["n"]
+                           for table in ("citations", "actions"))
+            operations = ["ask", "citation"]
+            usage = {r["operation"]: r["total"] for r in runtime.execute(
+                "select operation,total from usage where org=%s and operation=any(%s)",
+                ("Cedar", operations)).fetchall()}
+            audit = {r["operation"]: r["n"] for r in runtime.execute(
+                "select operation,count(*) n from audit where org=%s and actor=%s and operation=any(%s) group by operation",
+                ("Cedar", "Mira", operations)).fetchall()}
+            return counts, usage, audit
+
+    def upload(name, lines, section="Current"):
+        status, _, body = send(
+            "POST", f"/api/Cedar/upload?name={name.replace(' ', '%20')}",
+            authorized | {"Content-Type": "application/octet-stream"},
+            (f"# {section}\n" + "\n".join(lines) + "\n").encode(),
+        )
+        assert status == 200
+        doc = json.loads(body)["id"]
+        docs.append(doc)
+        return doc
+
+    def remove(doc):
+        assert post("/api/Cedar/remove", {"id": doc}, authorized)[0] == 200
+        docs.remove(doc)
+
+    def invoke(op, payload):
+        status, _, body = post(f"/api/Cedar/{op}", payload, authorized)
+        assert status == 200
+        calls[op] += 1
+        return json.loads(body)
+
+    def answer(question, doc, quote, line):
+        value = invoke("ask", {"question": question})
+        citation = value["citation"]
+        assert type(citation) is int and citation > 0
+        assert value == {"answer": f"{quote} [{citation}]", "citation": citation}
+        evidence = invoke("citation", {"id": citation, "include_context": True})
+        assert (evidence["doc"], evidence["version"], evidence["name"], evidence["quote"],
+                evidence["first_line"], evidence["last_line"]) == (doc, 1, filename, quote, line, line)
+        assert {"line": line, "text": quote} in evidence["context"]
+        assert post("/api/Delta/citation", {"id": citation}, authorized)[0] == 403
+        return citation
+
+    def abstain(question):
+        before = snapshot()[0]
+        assert invoke("ask", {"question": question}) == no
+        assert snapshot()[0] == before
+
+    before = snapshot()
+    try:
+        primary = upload(filename, [first, second,
+            "The fictional wax tray capacity is not 13 boxes.",
+            "The fictional card shelf capacity is 5 boxes if approved.",
+            "Fictional sample pouch capacity: 3 hours",
+            "Fictional teal pouch capacity: 12 boxes",
+            "The fictional paper coil capacity is 0 boxes.",
+            "The fictional indigo rack limit is 5 boxes.",
+        ])
+        with main.connect() as runtime:
+            scope(runtime, "Delta")
+            foreign_lines = (first.replace("12 boxes", "13 boxes"),
+                             "The fictional green display capacity is 10 boxes.")
+            foreign_doc = runtime.execute(
+                "insert into documents(org,name,body) values(%s,%s,%s) returning id",
+                ("Delta", "Fictional Foreign Capacity61.md", "# Current\n" + "\n".join(foreign_lines) + "\n"),
+            ).fetchone()["id"]
+            for number, quote in enumerate(foreign_lines, 2):
+                runtime.execute(
+                    "insert into passages(org,doc,section,first_line,last_line,quote) values(%s,%s,%s,%s,%s,%s)",
+                    ("Delta", foreign_doc, "Current", number, number, quote))
+        cid1 = answer(q1, primary, first, 2)
+        cid2 = answer(q2, primary, second, 3)
+        assert cid1 != cid2
+        assert invoke("ask", {"question": "What is the ochre parcel shelf capacity?"}) == {
+            "answer": f"{first} [{cid1}]", "citation": cid1}
+        assert post("/api/Delta/ask", {"question": q1}, authorized)[0] == 403
+        no_csrf = {k: v for k, v in authorized.items() if k.lower() != "x-csrf-token"}
+        assert post("/api/Cedar/ask", {"question": q1}, no_csrf)[0] == 403
+        key = ("Cedar", "Mira")
+        sql = "update permissions set level=%s where org=%s and person=%s and module='knowledge' and area=%s"
+        with main.connect() as runtime:
+            grants = {r["area"]: r["level"] for r in runtime.execute(
+                "select area,level from permissions where org=%s and person=%s and module='knowledge' and area in ('docs','qa')", key).fetchall()}
+        assert grants == {"docs": 3, "qa": 3}
+        try:
+            for area in ("docs", "qa"):
+                with main.connect() as runtime:
+                    assert runtime.execute(sql, (0, *key, area)).rowcount == 1
+                assert post("/api/Cedar/ask", {"question": q1}, authorized)[0] == 403
+                with main.connect() as runtime:
+                    assert runtime.execute(sql, (grants[area], *key, area)).rowcount == 1
+        finally:
+            with main.connect() as runtime:
+                for area, level in grants.items():
+                    assert runtime.execute(sql, (level, *key, area)).rowcount == 1
+        for question in (
+            "How many boxes can the fictional green display hold?",
+            "How many items can the ochre parcel shelf hold?",
+            "How many boxes can we put on the ochre parcel shelf?",
+            "How many visitors can the ochre parcel shelf hold?",
+            "How many boxes can the ochre parcel shelf or violet label-bin hold?",
+            "How many boxes can the fictional wax tray hold?",
+            "How many boxes can the fictional card shelf hold?",
+            "How many boxes can the fictional sample pouch hold?",
+            "How many boxes can the fictional teal pouch hold?",
+            "How many boxes can the fictional paper coil hold?",
+            "How many boxes can the fictional indigo rack hold?",
+            "How many boxes can the unknown blue shelf hold?",
+        ):
+            abstain(question)
+        conditional = upload("Fictional Exceptions Capacity61.md",
+            ["The fictional copper rack capacity is 8 boxes."], "Exceptions")
+        abstain("How many boxes can the fictional copper rack hold?")
+        remove(conditional)
+        for name, quote in (
+            ("Fictional Duplicate Capacity61.md", first),
+            ("Fictional Conflict Capacity61.md", first.replace("12 boxes", "13 boxes")),
+        ):
+            competitor = upload(name, [quote])
+            abstain(q1)
+            remove(competitor)
+        after = snapshot()
+        assert after[0] == (before[0][0] + 2, before[0][1])
+        for op, count in calls.items():
+            assert after[1].get(op, 0) - before[1].get(op, 0) == count
+            assert after[2].get(op, 0) - before[2].get(op, 0) == count
+    finally:
+        for doc in reversed(docs[:]):
+            remove(doc)
+        if foreign_doc is not None:
+            with main.connect() as runtime:
+                scope(runtime, "Delta")
+                assert runtime.execute("delete from documents where org=%s and id=%s",
+                                       ("Delta", foreign_doc)).rowcount == 1
+    print("Stage 61 CI: two novel physical capacity count questions, exact unit/singular/plural and canonical citation, unsupported unit/limit/negation/near-miss/conflict abstention, foreign/grant/CSRF and accounting passed", flush=True)
+
+
 def check_required_form(send, post, authorized, main):
     """Qualify explicit required form identifier against the real HTTPS reviewer."""
     name = "Fictional Room Form.md"
@@ -1861,6 +2017,8 @@ def check_direct_tls(env, synthetic_password, fixture_admin=None):
                     check_role_question_phrase(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE60_DUE_PHRASE") == "1":
                     check_deadline_due_question(send, post, authorized, main)
+                if os.getenv("OPS_CI_STAGE61_CAPACITY_PHRASE") == "1":
+                    check_capacity_hold_question(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE39_FORM") == "1":
                     check_required_form(send, post, authorized, main)
                 if os.getenv("OPS_CI_STAGE41_ESCALATION") == "1":
