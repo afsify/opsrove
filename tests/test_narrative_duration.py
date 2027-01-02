@@ -102,3 +102,73 @@ class NarrativeDuration(unittest.TestCase):
                              ("linen pickup deadline", "The linen pickup deadline is 17:00.")):
             row = passage(quote)
             self.assertIs(service.supported_passage(field, [row]), row)
+
+
+    def test_natural_inspection_frequency_uses_exact_positive_duration(self):
+        cases = (
+            ("How often should the parcel label shelf be inspected?", "parcel label shelf",
+             "The parcel label shelf inspection interval is 2 days."),
+            ("HOW OFTEN SHOULD THE PAPER-TRAY BE INSPECTED?", "paper-tray",
+             "**Paper-tray inspection interval:** 1 hour"),
+        )
+        for question, subject, quote in cases:
+            with self.subTest(question=question):
+                field = subject + " inspection interval"
+                row = passage(quote)
+                self.assertEqual(service.question_field(question), field)
+                self.assertIs(service.supported_passage(field, [row], inspection_interval=True), row)
+                access = Mock(o="Fictional Cedar")
+                access.c.execute.side_effect = [[row], SimpleNamespace(fetchone=lambda: {"id": 31})]
+                self.assertEqual(service.knowledge(access, "ask", SimpleNamespace(question=question)),
+                                 {"answer": quote + " [31]", "citation": 31})
+                self.assertEqual([c.args for c in access.require.call_args_list], [("qa", 2), ("docs", 1)])
+                self.assertEqual(access.c.execute.call_args_list[0].args[1], (access.o,))
+
+    def test_natural_inspection_frequency_rejects_unsupported_subject_and_wording(self):
+        for question in (
+            "How frequently should the parcel label shelves be examined?",
+            "How long should the parcel label shelf be retained?",
+            "How often should the parcel label shelf or paper-tray be inspected?",
+            "How often should the fire exit be inspected?",
+            "How often should the medical container be inspected?",
+            "How often should the parcel label shelf be inspected if approved?",
+            "How often should the parcel label shelf be inspected",
+            "How often should the " + "a" * 42 + " be inspected?",
+        ):
+            with self.subTest(question=question):
+                access = Mock(o="Fictional Cedar")
+                result = service.knowledge(access, "ask", SimpleNamespace(question=question))
+                self.assertEqual(result, {"answer": None, "reason": "No single explicit fact supports this question."})
+                access.c.execute.assert_not_called()
+
+    def test_natural_inspection_frequency_rejects_wrong_value_negation_context_and_conflict(self):
+        field = service.question_field("How often should the parcel label shelf be inspected?")
+        quote = "The parcel label shelf inspection interval is 2 days."
+        for rows in (
+            [passage(quote.replace("inspection interval", "retention period"))],
+            [passage(quote.replace("is", "is not"))],
+            [passage(quote[:-1] + " if approved.")],
+            [passage(quote, section="Exceptions")],
+            [passage(field + ": 07:30")],
+            [passage(field + ": 0 days")],
+            [passage(field + ": 1 days")],
+            [passage(field + ": 2 weeks")],
+            [passage(field + ": 1 hour", section="Safety")],
+            [passage(field + ": 2 days or 3 days")],
+            [passage(quote), passage(quote.replace("2 days", "3 days"), doc=2)],
+        ):
+            with self.subTest(rows=rows):
+                self.assertIsNone(service.supported_passage(field, rows, inspection_interval=True))
+                access = Mock(o="Fictional Cedar")
+                access.c.execute.return_value = rows
+                result = service.knowledge(access, "ask", SimpleNamespace(question="How often should the parcel label shelf be inspected?"))
+                self.assertIsNone(result["answer"])
+                self.assertEqual(access.c.execute.call_count, 1)
+
+    def test_existing_canonical_duration_and_clock_contract_stays_unchanged(self):
+        field = "parcel label shelf inspection interval"
+        duration = passage(field + ": 2 days")
+        clock = passage(field + ": 07:30")
+        self.assertIs(service.supported_passage(field, [duration]), duration)
+        self.assertIs(service.supported_passage(field, [clock]), clock)
+        self.assertIsNone(service.supported_passage(field, [clock], inspection_interval=True))

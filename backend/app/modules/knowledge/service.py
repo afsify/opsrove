@@ -140,7 +140,24 @@ def question_field(question):
     if deadline is not None:
         return deadline
     capacity = explicit_capacity_question(question)
-    return capacity[0] if capacity else None
+    if capacity:
+        return capacity[0]
+    return explicit_inspection_interval_field(question)
+
+
+def explicit_inspection_interval_field(question):
+    # Only a literal subject and explicitly asked inspection frequency.
+    # Do not infer cadence from retention, start time or general instructions.
+    result = re.fullmatch(
+        r"how often should the ([a-z][a-z0-9]*(?:[ -][a-z0-9]+)*) be inspected\?",
+        question.strip(), re.IGNORECASE | re.ASCII,
+    )
+    if result:
+        subject = result[1].lower()
+        if (len(subject) <= 41 and not subject.endswith(" inspection interval")
+                and not excluded_form_context(subject)):
+            return f"{subject} inspection interval"
+    return None
 
 
 def explicit_capacity_question(question):
@@ -356,7 +373,7 @@ def evidence_parts(quote):
     return key.strip().lower(), value.strip()
 
 
-def supported_passage(field, rows, *, clock_due=False, capacity_unit=None):
+def supported_passage(field, rows, *, clock_due=False, capacity_unit=None, inspection_interval=False):
     """Resolve exact evidence without writing a citation or recording an ask."""
     matches = [r for r in rows if field in " ".join(r["quote"].lower().split())]
     if len(matches) != 1:
@@ -371,6 +388,14 @@ def supported_passage(field, rows, *, clock_due=False, capacity_unit=None):
         return None
     if ":" not in row["quote"] and DURATION_QUALIFIER.search(row["section"]):
         return None
+    # A natural inspection-frequency question needs a specifically typed
+    # positive duration in days/hours/minutes, not a clock, generic number or
+    # retention field. Preserve the canonical structured duration contract.
+    if inspection_interval:
+        return row if (field.endswith(" inspection interval")
+                       and re.fullmatch(rf"{NARRATIVE_DURATION_VALUE}\.?", value, re.ASCII)
+                       and not excluded_form_context(field)
+                       and not excluded_form_context(row["section"])) else None
     # A natural physical-capacity question demands both an explicit capacity
     # sentence and its requested unit. No structured clock/duration fallback,
     # count conversion, visitor occupancy inference or partial unit match.
@@ -557,6 +582,7 @@ def knowledge(a, op, b):
             field, c.execute(source + "where p.org=%s", (o,)),
             clock_due=explicit_clock_due_field(b.question) == field,
             capacity_unit=capacity[1] if capacity and capacity[0] == field else None,
+            inspection_interval=explicit_inspection_interval_field(b.question) == field,
         )
         if r is None:
             return no
