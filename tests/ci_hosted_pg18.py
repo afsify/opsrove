@@ -160,6 +160,9 @@ def qualify(bin_dir):
             if os.getenv("OPS_CI_STAGE55_BACKUP_RESTORE") == "1":
                 from ci_backup_restore_pg18 import check_backup_restore
                 check_backup_restore(bootstrap, attest, bin_dir, port, ca, passwords)
+            if os.getenv("OPS_CI_STAGE70_FIXTURE_INVITATION") == "1":
+                from ci_fixture_invitation_pg18 import check_fixture_pg_invitation
+                check_fixture_pg_invitation(bootstrap, attest, port, ca)
             return True
         finally:
             if target_dir.resolve() != target_dir or target_dir.parent != db.root:
