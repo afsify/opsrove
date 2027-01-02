@@ -129,16 +129,33 @@ class Access:
         )
         if op == "grant":
             check(b.level <= caps[m["role"]])
-            c.execute(
+            result = c.execute(
                 "update permissions set level=%s where org=%s and person=%s and module='knowledge' and area=%s",
                 (b.level, o, b.target, b.area),
             )
+            # Missing grants must stay missing, not be reported as successful
+            # changes or implicitly created by a grant request.
+            check(result.rowcount == 1, 409, "Membership permission is unavailable")
         elif op == "membership":
             check(self.role == "owner" and b.role and b.area == "module")
-            c.execute(
+            # Enabling an existing member requires an explicit complete
+            # permission matrix. Disabling remains available even when the
+            # membership is incomplete; no default grants are created.
+            if b.active:
+                rows = c.execute(
+                    "select area from permissions where org=%s and person=%s and module='knowledge'",
+                    (o, b.target),
+                ).fetchall()
+                check(
+                    len(rows) == 4 and {r["area"] for r in rows} == {"module", "docs", "qa", "actions"},
+                    409,
+                    "Membership permissions are incomplete",
+                )
+            result = c.execute(
                 "update staff set active=%s,role=%s where org=%s and person=%s",
                 (b.active, b.role, o, b.target),
             )
+            check(result.rowcount == 1, 409, "Membership is unavailable")
             c.execute(
                 "update permissions set level=least(level,%s) where org=%s and person=%s",
                 (caps[b.role], o, b.target),

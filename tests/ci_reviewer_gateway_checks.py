@@ -2111,6 +2111,109 @@ def check_passage_search_browser(port, ca, reviewer, password, citation, main):
     print("Stage 63 CI: question examples absent for actual docs-only viewer without Q&A permission", flush=True)
 
 
+def check_membership_grant_integrity(post, authorized, main, fixture_admin):
+    """Existing synthetic incomplete membership cannot be implicitly provisioned."""
+    assert fixture_admin.execute("select current_database() as db,current_user as role,current_schema() as schema").fetchone() == {
+        "db": "opsrove_verify", "role": "opsrove_schema_admin", "schema": "opsrove_app",
+    }
+    key = ("Cedar", "Sam")
+    assert fixture_admin.execute("select count(*) n from credentials where person=%s", ("Sam",)).fetchone()["n"] == 0
+    assert fixture_admin.execute("select count(*) n from sessions where person=%s", ("Sam",)).fetchone()["n"] == 0
+
+    def staff():
+        return fixture_admin.execute("select role,active from staff where org=%s and person=%s", key).fetchone()
+
+    def grants():
+        return fixture_admin.execute(
+            "select area,level from permissions where org=%s and person=%s and module='knowledge' order by area",
+            key).fetchall()
+
+    original_staff = staff()
+    original_grants = grants()
+    assert original_staff == {"role": "admin", "active": True}
+    assert original_grants == [{"area": area, "level": 3} for area in ("actions", "docs", "module", "qa")]
+    fixture_admin.commit()
+    missing = next(row for row in original_grants if row["area"] == "docs")
+    remaining = [row for row in original_grants if row["area"] != "docs"]
+
+    def snapshot():
+        with main.connect() as runtime:
+            runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
+            counts = tuple(runtime.execute(f"select count(*) n from {table}").fetchone()["n"]
+                           for table in ("documents", "passages", "citations", "actions"))
+            ops = ["grant", "membership"]
+            usage = {r["operation"]: r["total"] for r in runtime.execute(
+                "select operation,total from usage where org=%s and operation=any(%s)",
+                ("Cedar", ops)).fetchall()}
+            audit = {r["operation"]: r["n"] for r in runtime.execute(
+                "select operation,count(*) n from audit where org=%s and actor=%s and operation=any(%s) group by operation",
+                ("Cedar", "Mira", ops)).fetchall()}
+            return counts, usage, audit
+
+    before = snapshot()
+    fixture_touched = False
+    try:
+        # ONLY the attested existing fictional member, no credentials or new
+        # membership. Simulate an incompletely provisioned disabled account.
+        fixture_touched = True
+        assert fixture_admin.execute(
+            "delete from permissions where org=%s and person=%s and module='knowledge' and area='docs'", key).rowcount == 1
+        assert fixture_admin.execute(
+            "update staff set active=false where org=%s and person=%s", key).rowcount == 1
+        fixture_admin.commit()
+        assert staff() == {"role": "admin", "active": False} and grants() == remaining
+        fixture_admin.commit()
+
+        grant = {"target": "Sam", "area": "docs", "level": 0}
+        enable = {"target": "Sam", "role": "admin", "active": True}
+        for op, payload in (("grant", grant), ("membership", enable)):
+            status, _, body = post(f"/api/Cedar/{op}", payload, authorized)
+            assert status == 409
+            assert json.loads(body) == {"detail": "Membership permission is unavailable" if op == "grant"
+                                        else "Membership permissions are incomplete"}
+            assert post(f"/api/Delta/{op}", payload, authorized)[0] == 403
+            no_csrf = {k: v for k, v in authorized.items() if k.lower() != "x-csrf-token"}
+            assert post(f"/api/Cedar/{op}", payload, no_csrf)[0] == 403
+        assert staff() == {"role": "admin", "active": False}
+        assert grants() == remaining, "Denied provisioning inserted or changed a grant"
+        fixture_admin.commit()
+        assert snapshot() == before, "Denied provisioning changed content, audit or usage"
+
+        # Fail-safe disable is still a valid operation with an incomplete
+        # membership; no activation or grant broadening occurs.
+        status, _, body = post("/api/Cedar/membership", {"target": "Sam", "role": "admin", "active": False}, authorized)
+        assert status == 200 and json.loads(body) is True
+        assert staff() == {"role": "admin", "active": False} and grants() == remaining
+        fixture_admin.commit()
+        after = snapshot()
+        assert after[0] == before[0]
+        for index in (1, 2):
+            assert after[index].get("grant", 0) == before[index].get("grant", 0)
+            assert after[index].get("membership", 0) == before[index].get("membership", 0) + 1
+    finally:
+        fixture_admin.rollback()
+        if fixture_touched:
+            # Restore only the precise original synthetic row and role, with
+            # no credential creation or implicit access beyond the seed.
+            current = grants()
+            if missing not in current:
+                assert current == remaining
+                assert fixture_admin.execute(
+                    "insert into permissions(org,person,module,area,level) values(%s,%s,'knowledge',%s,%s)",
+                    (*key, missing["area"], missing["level"])).rowcount == 1
+            else:
+                assert current == original_grants
+            assert fixture_admin.execute(
+                "update staff set active=%s,role=%s where org=%s and person=%s",
+                (original_staff["active"], original_staff["role"], *key)).rowcount == 1
+            fixture_admin.commit()
+        assert staff() == original_staff and grants() == original_grants
+        assert fixture_admin.execute("select count(*) n from credentials where person=%s", ("Sam",)).fetchone()["n"] == 0
+        assert fixture_admin.execute("select count(*) n from sessions where person=%s", ("Sam",)).fetchone()["n"] == 0
+        fixture_admin.commit()
+    print("Stage 67 CI: existing incomplete fictional membership denies missing grant and enable without implicit writes or accounting, foreign/CSRF denied, fail-safe disable and exact synthetic restoration passed", flush=True)
+
+
 def check_keyword_passage_browser(port, ca, reviewer, password, citation, main, fixture_admin, get, post, caller):
     """Existing synthetic sessions only; actual keyboard, scope and workspace UX."""
     from backend.app.core import auth
@@ -2692,6 +2795,9 @@ def check_direct_tls(env, synthetic_password, fixture_admin=None):
                     return request(port, trust, "GET", path, headers)
 
                 check_keyword_passage_browser(port, ca, reviewer, synthetic_password, answer["citation"], main, fixture_admin, keyword_get, post, caller)
+            if os.getenv("OPS_CI_STAGE67_MEMBERSHIP_INTEGRITY") == "1":
+                assert fixture_admin is not None
+                check_membership_grant_integrity(post, authorized, main, fixture_admin)
             if os.getenv("OPS_CI_STAGE53_FREE_QUOTA") == "1":
                 from backend.app.core import auth
                 from qualify_free_quota import check_free_quota
