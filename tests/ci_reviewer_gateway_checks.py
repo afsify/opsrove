@@ -2111,15 +2111,36 @@ def check_passage_search_browser(port, ca, reviewer, password, citation, main):
     print("Stage 63 CI: question examples absent for actual docs-only viewer without Q&A permission", flush=True)
 
 
-def check_keyword_passage_browser(port, ca, reviewer, password, citation, main, fixture_admin):
+def check_keyword_passage_browser(port, ca, reviewer, password, citation, main, fixture_admin, get, post, caller):
     """Existing synthetic sessions only; actual keyboard, scope and workspace UX."""
     from backend.app.core import auth
 
     assert fixture_admin.execute("select current_database() as db,current_user as role,current_schema() as schema").fetchone() == {
         "db": "opsrove_verify", "role": "opsrove_schema_admin", "schema": "opsrove_app",
     }
-    assert fixture_admin.execute("select count(*) n from credentials where person=%s", ("Sam",)).fetchone()["n"] == 0
-    assert fixture_admin.execute("select count(*) n from sessions where person=%s", ("Sam",)).fetchone()["n"] == 0
+    for actor in ("Sam", "Nila"):
+        assert fixture_admin.execute("select count(*) n from credentials where person=%s", (actor,)).fetchone()["n"] == 0
+        assert fixture_admin.execute("select count(*) n from sessions where person=%s", (actor,)).fetchone()["n"] == 0
+    # The existing seed intentionally leaves Delta unsubscribed. The
+    # member's authorized workspace switch needs a genuine active free plan.
+    def plans():
+        return fixture_admin.execute(
+            """select s.org,s.module,s.plan,s.active,e.enabled,p.price
+               from subscriptions s join entitlements e using(org,module)
+               join plans p on (p.module,p.id)=(s.module,s.plan) order by s.org"""
+        ).fetchall()
+
+    def assert_delta_empty():
+        for table in ("subscriptions", "entitlements"):
+            assert fixture_admin.execute(f"select count(*) n from {table} where org=%s", ("Delta",)).fetchone()["n"] == 0
+
+    original_plans = plans()
+    assert original_plans == [{"org": "Cedar", "module": "knowledge", "plan": "free",
+                               "active": True, "enabled": True, "price": 0}]
+    assert_delta_empty()
+    assert fixture_admin.execute(
+        "select role,active from staff where org=%s and person=%s", ("Delta", "Nila"),
+    ).fetchone() == {"role": "owner", "active": True}
     memberships = fixture_admin.execute(
         """select s.org,s.role,s.active,p.area,p.level from staff s join permissions p using(org,person)
             where s.person=%s and p.module='knowledge' order by s.org,p.area""", ("Sam",),
@@ -2131,6 +2152,8 @@ def check_keyword_passage_browser(port, ca, reviewer, password, citation, main, 
 
     docs = []
     member_seeded = False
+    owner_seeded = False
+    activation_started = False
     original = None
     ops = ("passage-search", "passage-token-search", "document", "ask", "citation",
            "save", "drop", "action", "actions", "upload", "remove")
@@ -2239,10 +2262,53 @@ def check_keyword_passage_browser(port, ca, reviewer, password, citation, main, 
         finally:
             set_access(*original)
 
+        # Activate the existing fictional Delta organization's zero-price
+        # plan via its preexisting owner and real HTTPS consent route, exactly
+        # like Stage54. Sam's existing roles/grants remain unchanged.
+        def activation_accounting():
+            with main.connect() as runtime:
+                usage = runtime.execute(
+                    "select coalesce(sum(total),0) n from usage where org=%s and operation=%s",
+                    ("Delta", "activate")).fetchone()["n"]
+                audit = runtime.execute(
+                    "select count(*) n from audit where org=%s and actor=%s and operation=%s",
+                    ("Delta", "Nila", "activate")).fetchone()["n"]
+                return usage, audit
+
+        before_activation = activation_accounting()
+        owner_password = token_urlsafe(24)
+        owner_seeded = True
+        auth.provision(fixture_admin, "Nila", owner_password)
+        fixture_admin.commit()
+        status, headers, _ = post("/api/login", {"username": "Nila", "password": owner_password}, caller)
+        assert status == 200
+        cookies = SimpleCookie()
+        cookies.load(headers["Set-Cookie"])
+        item = cookies[auth.COOKIE]
+        assert item["secure"] and item["httponly"] and item["samesite"].lower() == "strict"
+        signed = caller | {"Cookie": f"{auth.COOKIE}={item.value}"}
+        status, _, body = get("/api/session", signed)
+        assert status == 200
+        profile = json.loads(body)
+        assert (profile["name"], profile["orgs"], profile["operator"]) == ("Nila", ["Delta"], False)
+        authorized_delta = signed | {"X-CSRF-Token": profile["csrf"]}
+        activation_started = True
+        status, _, body = post("/api/Delta/activate", {"consent": True}, authorized_delta)
+        assert status == 200 and json.loads(body) is True
+        assert plans() == original_plans + [{"org": "Delta", "module": "knowledge", "plan": "free",
+                                              "active": True, "enabled": True, "price": 0}]
+        fixture_admin.commit()
+        status, _, body = post("/api/Delta/state", {}, authorized_delta)
+        assert status == 200
+        state = json.loads(body)
+        assert state["live"] is True and state["subscribed"] is True and state["role"] == "owner"
+        assert activation_accounting() == (before_activation[0] + 1, before_activation[1] + 1)
+        assert post("/api/logout", {}, authorized_delta)[0] == 200
+
         member_password = token_urlsafe(24)
+        member_seeded = True
         auth.provision(fixture_admin, "Sam", member_password)
         fixture_admin.commit()
-        member_seeded = True
         before_workspace = snapshot()
         check_trusted_browser(port, ca, reviewer, password, citation, "keyword-workspace",
                               member_password=member_password, keyword_fixture=fixture)
@@ -2261,14 +2327,25 @@ def check_keyword_passage_browser(port, ca, reviewer, password, citation, main, 
         if original is not None:
             set_access(*original)
         fixture_admin.rollback()
-        if member_seeded:
-            fixture_admin.execute("delete from sessions where person=%s", ("Sam",))
-            fixture_admin.execute("delete from credentials where person=%s", ("Sam",))
-            fixture_admin.commit()
+        if activation_started:
+            fixture_admin.execute("delete from entitlements where org=%s and module='knowledge'", ("Delta",))
+            fixture_admin.execute("delete from subscriptions where org=%s and module='knowledge' and plan='free'", ("Delta",))
+        for actor, seeded in (("Sam", member_seeded), ("Nila", owner_seeded)):
+            if seeded:
+                fixture_admin.execute("delete from sessions where person=%s", (actor,))
+                fixture_admin.execute("delete from credentials where person=%s", (actor,))
+        fixture_admin.commit()
         for org, doc in reversed(docs):
             with main.connect() as runtime:
                 scope(runtime, org)
                 assert runtime.execute("delete from documents where org=%s and id=%s", (org, doc)).rowcount == 1
+        assert plans() == original_plans
+        assert_delta_empty()
+        for actor in ("Sam", "Nila"):
+            assert fixture_admin.execute("select count(*) n from credentials where person=%s", (actor,)).fetchone()["n"] == 0
+            assert fixture_admin.execute("select count(*) n from sessions where person=%s", (actor,)).fetchone()["n"] == 0
+        fixture_admin.commit()
+    print("Stage 65 CI: synthetic existing Delta owner free activation at price zero, exact activation accounting and original empty entitlement/credential/session cleanup passed", flush=True)
     print("Stage 65 CI: actual owner desktop and docs-only mobile explicit keyboard keyword mode, real scoped source, actual oversize scope denial and recovery, mode/tab late isolation, unchanged literal Q&A and exact usage/audit passed", flush=True)
     print("Stage 65 CI: existing synthetic member dual-workspace switch aborted held genuine old keyword response; new tenant exact source retained, no stale result, no auto-query or content side effects, exact accounting passed", flush=True)
 
@@ -2611,7 +2688,10 @@ def check_direct_tls(env, synthetic_password, fixture_admin=None):
                 check_grant_membership_recovery(port, ca, reviewer, synthetic_password, answer["citation"], main, fixture_admin)
             if os.getenv("OPS_CI_STAGE65_KEYWORD_UI") == "1":
                 assert fixture_admin is not None
-                check_keyword_passage_browser(port, ca, reviewer, synthetic_password, answer["citation"], main, fixture_admin)
+                def keyword_get(path, headers):
+                    return request(port, trust, "GET", path, headers)
+
+                check_keyword_passage_browser(port, ca, reviewer, synthetic_password, answer["citation"], main, fixture_admin, keyword_get, post, caller)
             if os.getenv("OPS_CI_STAGE53_FREE_QUOTA") == "1":
                 from backend.app.core import auth
                 from qualify_free_quota import check_free_quota
