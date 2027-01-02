@@ -232,11 +232,20 @@ if (passageMode === "manual-actions") {
     assert.deepEqual(updated, {status:200,value:{id,org:"Cedar",title,description,status:"done",assignee:"Mira",citation}});
 
     tracePhase("ACTION_FILTER_EXPORT");
-    const statusFilter = page.getByLabel("Filter by status", { exact: true });
+    // The wrapping label contains the status options, so an exact getByLabel
+    // match can include their text. Resolve the unique selector in this panel.
+    const actionsPanel = page.locator("article").filter({ has: page.getByRole("heading", { name: /^Manual actions · \d+$/ }) });
+    await actionsPanel.waitFor();
+    assert.equal(await actionsPanel.count(), 1);
+    const statusFilter = actionsPanel.getByRole("combobox");
     const search = page.getByLabel("Search actions", { exact: true });
     tracePhase("ACTION_FILTER_SEARCH");
     await search.fill("manual action 56");
     tracePhase("ACTION_FILTER_OPEN_SELECT");
+    await statusFilter.waitFor();
+    assert.equal(await statusFilter.count(), 1);
+    assert.deepEqual(await statusFilter.locator("option").evaluateAll(options => options.map(option => option.value)),
+      ["all", "open", "doing", "done"]);
     await statusFilter.selectOption("open");
     tracePhase("ACTION_FILTER_OPEN_EMPTY");
     await page.getByText("No actions match your filters.", { exact: true }).waitFor();
