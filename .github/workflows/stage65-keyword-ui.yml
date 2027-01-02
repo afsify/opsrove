@@ -1,0 +1,100 @@
+name: Stage 65 explicit keyword passage search UI plus Stage 64 explicit bounded token passage discovery plus Stage 63 static verified question wording examples plus Stage 62 specific natural inspection-frequency questions plus Stage 61 specific physical-capacity count questions plus Stage 60 specific natural clock-due questions plus Stage 59 specific natural responsible-role questions plus Stage 58 explicitly chosen literal alternatives plus Stage 57 explicit two-literal passage narrowing plus Stage 56 manual action lifecycle plus Stage 54 operator subscription lifecycle plus Stage 53 free quota concurrency plus Stage 52 reviewer grant and membership lifecycle plus Stage 51 reviewer session lifecycle plus Stage 50 explicit literal recovery plus Stage 49 frozen mixed-family holdout plus Stage 48 explicit required acknowledgement plus Stage 47 explicit routine prerequisite plus Stage 46 explicit document passage scope plus Stage 45 passage source-open UI plus Stage 44 standalone passage source validator plus Stage 43 literal passage discovery UI plus Stage 42 literal passage discovery plus Stage 41 escalation window and Stage 40 escalation role plus Stage 39 required form plus Stage 38 explicit responsible role plus Stage 37 trusted reviewer browser plus Stage 36 hosted reviewer release plus Stage 30 count plus Stage 29 narrative duration plus Stage 28 provisioner and Stage 27 reviewer and Stage 26 synthetic hosted preview qualification
+
+on:
+  push:
+    branches:
+      - ci/opsrove-stage65-keyword-ui
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic-hosted:
+    if: github.ref == 'refs/heads/ci/opsrove-stage65-keyword-ui'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405
+        with:
+          python-version: '3.15.2'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22.23.5'
+      - name: Verify standalone passage source validator
+        run: |
+          set -euo pipefail
+          node --test tests/test_validate_passage_source.mjs
+      - name: Build locked reviewer frontend
+        working-directory: frontend
+        run: |
+          set -euo pipefail
+          npm ci --no-audit --no-fund
+          npm run build
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/opsrove-stage37-chromium"
+          ./node_modules/.bin/playwright-core install --with-deps chromium
+      - name: Install PostgreSQL build prerequisites
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends \
+            build-essential bison flex libreadline-dev zlib1g-dev libicu-dev libssl-dev pkg-config libnss3-tools
+          command -v openssl >/dev/null
+      - name: Build verified PostgreSQL and run isolated regressions
+        run: |
+          set -euo pipefail
+          umask 077
+          export LC_ALL=C
+          pkg-config --exists openssl
+          test "$(id -u)" -ne 0
+          temp_root="$(realpath -- "$RUNNER_TEMP")"
+          workspace="$(realpath -- "$GITHUB_WORKSPACE")"
+          test "$temp_root" != /
+          [[ "$temp_root/" != "$workspace/"* && "$workspace/" != "$temp_root/"* ]]
+          scratch="$(mktemp -d "$temp_root/opsrove-pg18.XXXXXXXX")"
+          trap 'if [[ "$scratch" == "$temp_root"/opsrove-pg18.* && -d "$scratch" && ! -L "$scratch" ]]; then rm -rf -- "$scratch"; fi' EXIT
+          python -m venv "$scratch/venv"
+          py="$scratch/venv/bin/python"
+          "$py" -c 'import sys; assert sys.version_info[:3] == (3, 15, 2)'
+          "$py" -m pip --isolated install --disable-pip-version-check \
+            --index-url https://pypi.org/simple --only-binary=:all: --no-deps -r requirements.lock
+          "$py" -m pip check
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_reviewer_provisioner.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_reviewer_preview.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_reviewer_gateway.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_narrative_time.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_narrative_duration.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_narrative_count.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_narrative_role.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_required_form.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_escalation_role.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_escalation_window.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_passage_search.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_passage_token_search.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_narrative_prerequisite.py -v
+          PYTHONPATH="$workspace" "$py" -B -m unittest discover -s tests -p test_required_acknowledgement.py -v
+          "$py" -c 'import psycopg, fastapi'
+          curl --fail --silent --show-error --location --retry 2 --proto '=https' \
+            https://ftp.postgresql.org/pub/source/v18.3/postgresql-18.3.tar.bz2 \
+            --output "$scratch/postgresql-18.3.tar.bz2"
+          (
+            cd "$scratch"
+            printf '%s  %s\n' d95663fbbf3a80f81a9d98d895266bdcb74ba274bcc04ef6d76630a72dee016f postgresql-18.3.tar.bz2 | sha256sum --check --strict
+            tar -xjf postgresql-18.3.tar.bz2
+            cd postgresql-18.3
+            ./configure --prefix="$scratch/install" --with-ssl=openssl
+            make -j2
+            make install
+          )
+          bin="$scratch/install/bin"
+          test "$("$bin/postgres" --version)" = 'postgres (PostgreSQL) 18.3'
+          "$bin/pg_config" --configure | grep -F -- '--with-ssl=openssl' >/dev/null
+          if grep -Eq '(^|[[:space:]])(db|wrong)\.opsrove\.test([[:space:]]|$)' /etc/hosts; then exit 1; fi
+          printf '%s\n' '127.0.0.1 db.opsrove.test wrong.opsrove.test' | sudo tee -a /etc/hosts >/dev/null
+          OPS_CI_STAGE29_DURATION=1 OPS_CI_STAGE30_COUNT=1 OPS_CI_STAGE36_ASSETS=1 OPS_CI_STAGE37_BROWSER=1 OPS_CI_STAGE38_ROLE=1 OPS_CI_STAGE39_FORM=1 OPS_CI_STAGE41_ESCALATION=1 OPS_CI_STAGE42_DISCOVERY=1 OPS_CI_STAGE43_DISCOVERY_UI=1 OPS_CI_STAGE44_VALIDATOR=1 OPS_CI_STAGE47_PREREQUISITE=1 OPS_CI_STAGE48_ACKNOWLEDGEMENT=1 OPS_CI_STAGE49_HOLDOUT=1 OPS_CI_STAGE50_LITERAL_RECOVERY=1 OPS_CI_STAGE51_SESSION_LIFECYCLE=1 OPS_CI_STAGE52_GRANT_RECOVERY=1 OPS_CI_STAGE53_FREE_QUOTA=1 OPS_CI_STAGE54_SUBSCRIPTION_LIFECYCLE=1 OPS_CI_STAGE56_MANUAL_ACTIONS=1 OPS_CI_STAGE59_ROLE_PHRASE=1 OPS_CI_STAGE60_DUE_PHRASE=1 OPS_CI_STAGE61_CAPACITY_PHRASE=1 OPS_CI_STAGE62_INTERVAL_PHRASE=1 OPS_CI_STAGE64_TOKEN_SEARCH=1 OPS_CI_STAGE65_KEYWORD_UI=1 PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/opsrove-stage37-chromium" PYTHONPATH="$workspace" "$py" -B tests/ci_hosted_pg18.py "$bin"

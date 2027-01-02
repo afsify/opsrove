@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type Ref } from "react";
+import { useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import type { Tools } from "../platform/Workspace";
 import { validatePassageSource } from "./validatePassageSource";
 
@@ -14,7 +14,7 @@ type Passage = {
 };
 type Matches = { matches: Passage[]; truncated: boolean };
 type Result =
-  | { phase: "idle" | "loading" | "error" | "denied" }
+  | { phase: "idle" | "loading" | "error" | "denied" | "keyword-scope" }
   | { phase: "ready"; value: Matches };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -58,10 +58,23 @@ function isDocumentScope(value: unknown): value is DocumentScope {
     positiveSafeInteger(value.version) && typeof value.name === "string" && Boolean(value.name);
 }
 
+const KEYWORD_LENGTH_LIMIT = 96;
+const KEYWORD_OPERATORS = new Set([
+  "and", "or", "not", "no", "never", "without", "except", "but", "exclude", "excluding",
+]);
+
+function validKeywords(value: string) {
+  if (value.length > KEYWORD_LENGTH_LIMIT || /[^A-Za-z0-9 ]/.test(value)) return false;
+  const tokens = value.toLowerCase().split(" ").filter(Boolean);
+  return tokens.length >= 1 && tokens.length <= 6 &&
+    tokens.every(token => token.length >= 2 && token.length <= 24 && !KEYWORD_OPERATORS.has(token));
+}
+
 export function PassageSearch({ api, workspace, documents, inputRef, fromRecovery }: Pick<Tools, "api"> & {
   workspace: string; documents: unknown[]; inputRef?: Ref<HTMLInputElement>; fromRecovery?: boolean;
 }) {
   const [target, setTarget] = useState("");
+  const [mode, setMode] = useState<"literal" | "keywords">("literal");
   const [targetAlso, setTargetAlso] = useState("");
   const [matchAny, setMatchAny] = useState(false);
   const [scope, setScope] = useState("");
@@ -73,6 +86,12 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
   const sourceRequest = useRef<AbortController | null>(null);
   const sourceExpiry = useRef<number | null>(null);
   const [source, setSource] = useState<VerifiedSource>({ phase: "idle" });
+  const keywordHelp = useId();
+  const keywords = mode === "keywords";
+  const validQuery = keywords
+    ? validKeywords(target)
+    : Boolean(target.trim()) && target.length <= 120 && targetAlso.length <= 120 &&
+      (!matchAny || Boolean(targetAlso.trim()));
 
   function abortSource() {
     sourceRequest.current?.abort();
@@ -153,19 +172,20 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
 
   async function search() {
     clear();
-    if (!target.trim() || target.length > 120 || targetAlso.length > 120 ||
-        (matchAny && !targetAlso.trim()) || (scope && !selected)) return;
+    if (!validQuery || (scope && !selected)) return;
     const request = new AbortController();
     current.current = request;
     setResult({ phase: "loading" });
     try {
       const payload = {
         target,
-        ...(targetAlso.trim() ? { target_also: targetAlso } : {}),
-        ...(matchAny ? { match_any: true } : {}),
+        ...(!keywords && targetAlso.trim() ? { target_also: targetAlso } : {}),
+        ...(!keywords && matchAny ? { match_any: true } : {}),
         ...(selected ? { id: selected.id } : {}),
       };
-      const value: unknown = await api("passage-search", payload, undefined, request.signal);
+      const value: unknown = await api(
+        keywords ? "passage-token-search" : "passage-search", payload, undefined, request.signal,
+      );
       if (request.signal.aborted || current.current !== request) return;
       if (!isMatches(value) || (selected && !value.matches.every(row =>
         row.doc === selected.id && row.name === selected.name && row.version === selected.version))) {
@@ -176,7 +196,8 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
     } catch (error) {
       if (request.signal.aborted || current.current !== request) return;
       const status = (error as { status?: number })?.status;
-      setResult({ phase: status === 401 || status === 403 ? "denied" : "error" });
+      setResult({ phase: status === 401 || status === 403
+        ? "denied" : keywords && status === 422 ? "keyword-scope" : "error" });
     } finally {
       if (current.current === request) current.current = null;
     }
@@ -186,18 +207,32 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
     <div>
       <h3>Find passages</h3>
       <p>Search for text from a procedure to find matching source lines.</p>
-      {fromRecovery && <p>Enter a word or exact phrase you want to find. Your earlier question has not been searched again. Matches are not generated answers.</p>}
+      {fromRecovery && <p>{!keywords && "Enter a word or exact phrase you want to find. "}Your earlier question has not been searched again. Matches are not generated answers.</p>}
       <form aria-label="Passage search" onSubmit={(event) => {
         event.preventDefault();
         void search();
       }}>
         <label>
-          Passage text
+          Search mode
+          <select value={mode} onChange={(event) => {
+            clear();
+            setTargetAlso("");
+            setMatchAny(false);
+            setMode(event.target.value === "keywords" ? "keywords" : "literal");
+          }}>
+            <option value="literal">Literal phrases</option>
+            <option value="keywords">Keywords</option>
+          </select>
+        </label>
+        <label>
+          {keywords ? "Keywords" : "Passage text"}
           <input
             type="search"
             ref={inputRef}
             required
-            maxLength={120}
+            maxLength={keywords ? KEYWORD_LENGTH_LIMIT : 120}
+            aria-describedby={keywords ? keywordHelp : undefined}
+            aria-invalid={keywords && Boolean(target) && !validQuery ? true : undefined}
             value={target}
             onChange={(event) => {
               clear();
@@ -205,34 +240,44 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
             }}
           />
         </label>
-        <label>
-          {matchAny ? "Alternative phrase" : "Also contains (optional)"}
-          <input
-            type="text"
-            maxLength={120}
-            value={targetAlso}
-            onChange={(event) => {
-              clear();
-              setTargetAlso(event.target.value);
-              if (!event.target.value.trim()) setMatchAny(false);
-            }}
-          />
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={matchAny}
-            disabled={!targetAlso.trim()}
-            onChange={(event) => {
-              clear();
-              setMatchAny(event.target.checked);
-            }}
-          />
-          Match either phrase
-        </label>
-        <p>{matchAny
-          ? "A passage matches if it contains either of the two literal phrases. No synonyms are generated."
-          : "When an additional phrase is entered, both phrases must appear in the same stored passage."} This is not a generated answer.</p>
+        {keywords ? (
+          <p id={keywordHelp}>
+            Enter one to six words or numbers separated by spaces. Use 2–24 ASCII letters or digits
+            per term and at most 96 characters total. Operators such as AND, OR and NOT are unsupported.
+            Passages rank by how many distinct terms match whole words. Results are source excerpts.
+          </p>
+        ) : (
+          <>
+            <label>
+              {matchAny ? "Alternative phrase" : "Also contains (optional)"}
+              <input
+                type="text"
+                maxLength={120}
+                value={targetAlso}
+                onChange={(event) => {
+                  clear();
+                  setTargetAlso(event.target.value);
+                  if (!event.target.value.trim()) setMatchAny(false);
+                }}
+              />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={matchAny}
+                disabled={!targetAlso.trim()}
+                onChange={(event) => {
+                  clear();
+                  setMatchAny(event.target.checked);
+                }}
+              />
+              Match either phrase
+            </label>
+            <p>{matchAny
+              ? "A passage matches if it contains either of the two literal phrases. No synonyms are generated."
+              : "When an additional phrase is entered, both phrases must appear in the same stored passage."} This is not a generated answer.</p>
+          </>
+        )}
         <label>
           Search within
           <select value={scope} onChange={(event) => {
@@ -245,11 +290,12 @@ export function PassageSearch({ api, workspace, documents, inputRef, fromRecover
           </select>
         </label>
         {scope && !selected && <p role="alert">Selected document is no longer available. Choose a search scope.</p>}
-        <button type="submit" disabled={!target.trim() || Boolean(scope && !selected)}>Find passages</button>
+        <button type="submit" disabled={!validQuery || Boolean(scope && !selected)}>Find passages</button>
       </form>
       {result.phase === "loading" && <p role="status">Searching passages…</p>}
       {result.phase === "denied" && <p role="alert">Passage search is unavailable with your current access.</p>}
       {result.phase === "error" && <p role="alert">Could not load matching passages.</p>}
+      {result.phase === "keyword-scope" && <p role="alert">Could not search this scope by keywords. Choose a document to narrow the search.</p>}
       {result.phase === "ready" && (
         <>
           <h4>Matching passages</h4>

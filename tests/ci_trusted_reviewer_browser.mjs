@@ -3,10 +3,11 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, symlinkSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { assertKeywordMode, assertKeywordModeDropsLateLiteralResult, holdAuthorizedPassageResponse } from "./stage65_keyword_passage_acceptance.mjs";
 
 const { chromium } = createRequire(new URL("../frontend/package.json", import.meta.url))("playwright-core");
-const { port, ca, reviewer, password, citation, quote, file, passageMode, memberPassword } = JSON.parse(readFileSync(0, "utf8"));
-assert.ok(passageMode === undefined || ["owner", "docs-only", "recovery", "grant-recovery", "manual-actions"].includes(passageMode));
+const { port, ca, reviewer, password, citation, quote, file, passageMode, memberPassword, keywordFixture } = JSON.parse(readFileSync(0, "utf8"));
+assert.ok(passageMode === undefined || ["owner", "docs-only", "recovery", "grant-recovery", "manual-actions", "keyword-owner", "keyword-mobile", "keyword-workspace"].includes(passageMode));
 function tracePhase(label) {
   if (passageMode !== undefined) process.stdout.write(`OPSROVE_STAGE43_PHASE:${label}\n`);
 }
@@ -75,7 +76,7 @@ async function withBrowser(acceptCredentials, task) {
     const context = await browser.newContext({
       serviceWorkers: "block",
       ignoreHTTPSErrors: false,
-      ...(["docs-only", "recovery"].includes(passageMode) ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {}),
+      ...(["docs-only", "recovery", "keyword-mobile"].includes(passageMode) ? { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } : {}),
       ...(acceptCredentials ? { httpCredentials: { username: "reviewer", password: reviewer, origin } } : {}),
     });
     const blocked = [];
@@ -92,6 +93,8 @@ async function withBrowser(acceptCredentials, task) {
             (passageMode !== undefined && /^\/api\/(?:Cedar\/(?:passage-search|document)|logout)$/.test(url.pathname)) ||
             (passageMode === "owner" && /^\/api\/Cedar\/(?:upload|remove)$/.test(url.pathname)) ||
             (passageMode === "recovery" && url.pathname === "/api/Cedar/ask") ||
+            (["keyword-owner", "keyword-mobile"].includes(passageMode) && url.pathname === "/api/Cedar/passage-token-search") ||
+            (passageMode === "keyword-workspace" && /^\/api\/(?:Cedar|Delta)\/(?:state|documents|document|suggestions|passage-search|passage-token-search)$/.test(url.pathname)) ||
             (passageMode === "grant-recovery" && /^\/api\/Cedar\/(?:ask|grant|membership)$/.test(url.pathname)) ||
             (passageMode === "manual-actions" && /^\/api\/(?:Cedar\/(?:ask|actions|people|save|action|drop)|Delta\/action)$/.test(url.pathname)))
       );
@@ -158,7 +161,200 @@ await withBrowser(false, async (page) => {
 });
 
 tracePhase("AUTH_BROWSER");
-if (passageMode === "manual-actions") {
+if (["keyword-owner", "keyword-mobile"].includes(passageMode)) {
+  await withBrowser(true, async (page, context) => {
+    const f = keywordFixture?.cedar;
+    assert.ok(Number.isSafeInteger(f?.docId) && typeof f.quote === "string");
+    const searches = [];
+    const operations = [];
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() !== "POST" || !path.startsWith("/api/")) return;
+      operations.push(path);
+      if (["/api/Cedar/passage-search", "/api/Cedar/passage-token-search"].includes(path)) {
+        searches.push({ path, body: request.postDataJSON() });
+      }
+    });
+    tracePhase("AUTH_NAVIGATION");
+    assert.equal((await page.goto(origin)).status(), 200);
+    tracePhase("LOGIN");
+    await page.getByLabel("Local username").fill("Mira");
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("heading", { name: "Team workspace", exact: true }).waitFor();
+    const cookie = (await context.cookies(origin + "/api/session")).find(item => item.name === "opsrove_sid");
+    assert.ok(cookie?.secure && cookie.httpOnly && cookie.sameSite === "Strict");
+    await page.getByText(passageMode === "keyword-mobile" ? "KNOWLEDGE / viewer" : "KNOWLEDGE / owner", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "documents", exact: true }).click();
+    const form = page.getByRole("form", { name: "Passage search" });
+    await form.waitFor();
+    tracePhase("KEYWORD_EXPLICIT");
+    await assertKeywordMode(page, f);
+    tracePhase("KEYWORD_INVALID");
+    const modeForInvalid = form.getByRole("combobox", { name: "Search mode" });
+    await modeForInvalid.selectOption("keywords");
+    const invalid = form.getByRole("searchbox", { name: "Keywords" });
+    await invalid.fill("tray NOT label");
+    assert.equal(await invalid.getAttribute("aria-invalid"), "true");
+    assert.ok(await invalid.getAttribute("aria-describedby"));
+    await form.getByText("Operators such as AND, OR and NOT are unsupported.", { exact: false }).waitFor();
+    assert.equal(await form.getByRole("button", { name: "Find passages", exact: true }).isDisabled(), true);
+    assert.equal(searches.length, 1);
+    await modeForInvalid.selectOption("literal");
+    assert.equal(searches.length, 1);
+    tracePhase("KEYWORD_LATE_LITERAL");
+    await assertKeywordModeDropsLateLiteralResult(page, { ...f, literal: f.quote.trim() });
+    const keywords = form.getByRole("searchbox", { name: "Keywords" });
+    const scope = form.getByRole("combobox", { name: "Search within" });
+    const ready = page.getByRole("heading", { name: "Matching passages", exact: true });
+    const source = page.getByRole("region", { name: "Verified passage source", exact: true });
+    const result = page.getByRole("listitem").filter({ hasText: f.name });
+    assert.equal(searches.length, 3);
+    tracePhase("KEYWORD_SCOPE_LIMIT");
+    await scope.selectOption("");
+    await keywords.fill(f.term);
+    assert.equal(searches.length, 3);
+    const [limited] = await Promise.all([
+      page.waitForResponse(response => new URL(response.url()).pathname === "/api/Cedar/passage-token-search"
+        && response.request().method() === "POST"),
+      keywords.press("Enter"),
+    ]);
+    assert.equal(limited.status(), 422);
+    await page.getByText("Could not search this scope by keywords. Choose a document to narrow the search.", { exact: true }).waitFor();
+    assert.equal(await ready.count(), 0);
+    assert.equal(await source.count(), 0);
+    assert.equal(searches.length, 4);
+    tracePhase("KEYWORD_SCOPE_RECOVER");
+    await scope.selectOption(String(f.docId));
+    assert.equal(searches.length, 4);
+    await keywords.press("Enter");
+    await ready.waitFor();
+    assert.equal(await result.count(), 1);
+    assert.equal(await result.locator("pre").textContent(), f.quote);
+    assert.match(await result.textContent(), /Version 1.*Line 2/s);
+    await result.getByRole("button", { name: "Open source", exact: true }).click();
+    await source.waitFor();
+    assert.equal(await source.getByLabel("Verified exact quotation").textContent(), f.quote);
+    assert.deepEqual(searches, [
+      { path: "/api/Cedar/passage-token-search", body: { target: f.term, id: f.docId } },
+      { path: "/api/Cedar/passage-search", body: { target: f.quote.trim(), id: f.docId } },
+      { path: "/api/Cedar/passage-token-search", body: { target: "nomatch65", id: f.docId } },
+      { path: "/api/Cedar/passage-token-search", body: { target: f.term } },
+      { path: "/api/Cedar/passage-token-search", body: { target: f.term, id: f.docId } },
+    ]);
+    assert.equal(operations.filter(path => path === "/api/Cedar/document").length, 2);
+    tracePhase("KEYWORD_TAB_CLEAR");
+    await page.getByRole("button", { name: "Q&A", exact: true }).click();
+    if (passageMode === "keyword-mobile") {
+      await page.getByText("Access is disabled for this area.", { exact: true }).waitFor();
+    } else {
+      await page.getByRole("heading", { name: "Ask your documents", exact: true }).waitFor();
+    }
+    assert.equal(await source.count(), 0);
+    await page.getByRole("button", { name: "documents", exact: true }).click();
+    await form.waitFor();
+    assert.equal(await form.getByRole("combobox", { name: "Search mode" }).inputValue(), "literal");
+    assert.equal(await form.getByRole("searchbox", { name: "Passage text" }).inputValue(), "");
+    assert.equal(await ready.count(), 0);
+    assert.equal(searches.length, 5);
+    assert.ok(!operations.some(path => /\/api\/Cedar\/(?:ask|citation|save|drop|actions|action|upload|remove)$/.test(path)));
+    tracePhase("LOGOUT_CLEAR");
+    await page.getByRole("button", { name: "Log out", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+  });
+} else if (passageMode === "keyword-workspace") {
+  assert.ok(typeof memberPassword === "string" && memberPassword.length >= 12 && memberPassword !== password);
+  await withBrowser(true, async (page, context) => {
+    const cedar = keywordFixture?.cedar, delta = keywordFixture?.delta;
+    assert.ok(Number.isSafeInteger(cedar?.docId) && Number.isSafeInteger(delta?.docId));
+    const operations = [];
+    const searches = [];
+    page.on("request", request => {
+      const path = new URL(request.url()).pathname;
+      if (request.method() !== "POST" || !path.startsWith("/api/")) return;
+      operations.push(path);
+      if (/\/api\/(?:Cedar|Delta)\/passage-(?:token-)?search$/.test(path)) {
+        searches.push({ path, body: request.postDataJSON() });
+      }
+    });
+    tracePhase("KEYWORD_WORKSPACE_LOGIN");
+    assert.equal((await page.goto(origin)).status(), 200);
+    await page.getByLabel("Local username").fill("Sam");
+    await page.getByLabel("Password").fill(memberPassword);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("heading", { name: "Team workspace", exact: true }).waitFor();
+    const cookie = (await context.cookies(origin + "/api/session")).find(item => item.name === "opsrove_sid");
+    assert.ok(cookie?.secure && cookie.httpOnly && cookie.sameSite === "Strict");
+    const workspace = page.getByLabel("Workspace", { exact: true });
+    await workspace.waitFor();
+    assert.deepEqual((await workspace.locator("option").allTextContents()).sort(), ["Cedar", "Delta"]);
+    if (await workspace.inputValue() !== "Cedar") await workspace.selectOption("Cedar");
+    await page.getByText("KNOWLEDGE / admin", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "documents", exact: true }).click();
+    const form = page.getByRole("form", { name: "Passage search" });
+    const scope = form.getByRole("combobox", { name: "Search within" });
+    const mode = form.getByRole("combobox", { name: "Search mode" });
+    const source = page.getByRole("region", { name: "Verified passage source", exact: true });
+    const ready = page.getByRole("heading", { name: "Matching passages", exact: true });
+    await form.waitFor();
+    await scope.selectOption(String(cedar.docId));
+    await mode.selectOption("keywords");
+    const keywords = form.getByRole("searchbox", { name: "Keywords" });
+    await keywords.fill(cedar.term);
+    assert.equal(searches.length, 0);
+    const gate = await holdAuthorizedPassageResponse(page, {
+      path: "/api/Cedar/passage-token-search", target: cedar.term,
+      docId: cedar.docId, name: cedar.name, quote: cedar.quote,
+    });
+    try {
+      tracePhase("KEYWORD_WORKSPACE_HOLD");
+      await keywords.press("Enter");
+      await gate.waitPositive();
+      assert.equal(searches.length, 1);
+      tracePhase("KEYWORD_WORKSPACE_SWITCH");
+      await workspace.selectOption("Delta");
+      await page.getByText("KNOWLEDGE / member", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "documents", exact: true }).click();
+      await form.waitFor();
+      assert.equal(await mode.inputValue(), "literal");
+      assert.equal(await form.getByRole("searchbox", { name: "Passage text" }).inputValue(), "");
+      assert.equal(await ready.count(), 0);
+      assert.equal(await source.count(), 0);
+      await gate.waitAborted();
+      assert.equal(searches.length, 1);
+      tracePhase("KEYWORD_WORKSPACE_NEW");
+      await scope.selectOption(String(delta.docId));
+      await mode.selectOption("keywords");
+      await keywords.fill(delta.term);
+      await keywords.press("Enter");
+      await ready.waitFor();
+      const row = page.getByRole("listitem").filter({ hasText: delta.name });
+      assert.equal(await row.count(), 1);
+      assert.equal(await row.locator("pre").textContent(), delta.quote);
+      tracePhase("KEYWORD_WORKSPACE_RELEASE");
+      await gate.releaseAndSettle();
+      assert.equal(await page.getByRole("listitem").filter({ hasText: cedar.name }).count(), 0);
+      await ready.waitFor();
+      assert.equal(await row.locator("pre").textContent(), delta.quote);
+      await row.getByRole("button", { name: "Open source", exact: true }).click();
+      await source.waitFor();
+      assert.equal(await source.getByLabel("Verified exact quotation").textContent(), delta.quote);
+      assert.deepEqual(searches, [
+        { path: "/api/Cedar/passage-token-search", body: { target: cedar.term, id: cedar.docId } },
+        { path: "/api/Delta/passage-token-search", body: { target: delta.term, id: delta.docId } },
+      ]);
+      assert.equal(operations.filter(path => path === "/api/Delta/document").length, 1);
+      assert.equal(operations.filter(path => path === "/api/Cedar/document").length, 0);
+      assert.ok(!operations.some(path => /\/api\/(?:Cedar|Delta)\/(?:ask|citation|save|drop|actions|action|upload|remove)$/.test(path)));
+    } finally {
+      await gate.restore();
+    }
+    tracePhase("LOGOUT_CLEAR");
+    await page.getByRole("button", { name: "Log out", exact: true }).click();
+    await page.getByRole("button", { name: "Sign in", exact: true }).waitFor();
+    assert.equal(await source.count(), 0);
+  });
+} else if (passageMode === "manual-actions") {
   await withBrowser(true, async (page, context) => {
     const operations = [];
     const saves = [];

@@ -1934,7 +1934,7 @@ def check_built_frontend(port, trust, credentials, assertion):
     print("Stage 36 CI: exact built HTML, JavaScript and CSS behind verified reviewer HTTPS", flush=True)
 
 
-def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=None, member_password=None):
+def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=None, member_password=None, keyword_fixture=None):
     assert os.getenv("GITHUB_ACTIONS") == "true"
     with tempfile.TemporaryDirectory(prefix="opsrove-browser-home-", dir=os.environ["RUNNER_TEMP"]) as home:
         browser_env = {
@@ -1948,12 +1948,13 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                 input=json.dumps(dict(port=port, ca=str(ca), reviewer=reviewer, password=password,
                                       citation=citation, quote=QUOTE, file=FILE) |
                                  ({} if passage_mode is None else {"passageMode": passage_mode}) |
-                                 ({} if member_password is None else {"memberPassword": member_password})).encode(),
+                                 ({} if member_password is None else {"memberPassword": member_password}) |
+                                 ({} if keyword_fixture is None else {"keywordFixture": keyword_fixture})).encode(),
                 stdout=subprocess.DEVNULL if passage_mode is None else subprocess.PIPE,
                 stderr=subprocess.DEVNULL, check=True,
             )
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as failure:
-            if passage_mode in ("owner", "docs-only", "recovery", "grant-recovery", "manual-actions"):
+            if passage_mode in ("owner", "docs-only", "recovery", "grant-recovery", "manual-actions", "keyword-owner", "keyword-mobile", "keyword-workspace"):
                 allowed = {
                     "TLS_UNTRUSTED", "TLS_IMPORT", "TLS_NO_AUTH", "AUTH_BROWSER",
                     "AUTH_NAVIGATION", "LOGIN", "COOKIE", "FORM_MOUNT",
@@ -1965,6 +1966,8 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                     "GRANT_DENY_READS", "GRANT_MEMBERSHIP_DISABLE", "GRANT_MEMBERSHIP_RESTORE",
                     "RECOVERY_ASK", "RECOVERY_NAVIGATE", "RECOVERY_BUSY_GATE", "RECOVERY_ENABLED", "RECOVERY_FOCUS", "RECOVERY_LITERAL", "RECOVERY_SOURCE", "RECOVERY_RETURN",
                     "QUESTION_EXAMPLES", "QUESTION_EXAMPLES_ABSTENTION",
+                    "KEYWORD_EXPLICIT", "KEYWORD_INVALID", "KEYWORD_LATE_LITERAL", "KEYWORD_SCOPE_LIMIT", "KEYWORD_SCOPE_RECOVER", "KEYWORD_TAB_CLEAR",
+                    "KEYWORD_WORKSPACE_LOGIN", "KEYWORD_WORKSPACE_HOLD", "KEYWORD_WORKSPACE_SWITCH", "KEYWORD_WORKSPACE_NEW", "KEYWORD_WORKSPACE_RELEASE",
                     "TYPE_NO_AUTO", "FIRST_SUBMIT", "FIRST_RESULT_COUNT", "FIRST_RESULT_METADATA",
                     "SCOPE_SELECT", "SCOPE_EMPTY", "SCOPE_FILTERED", "SCOPE_CLEAR",
                     "MULTI_LITERAL", "MULTI_LITERAL_EMPTY", "MULTI_LITERAL_CLEAR",
@@ -2106,6 +2109,168 @@ def check_passage_search_browser(port, ca, reviewer, password, citation, main):
     print("Stage 57 CI: explicit two-phrase narrowing, exact source open, no auto-search, empty intersection and clear on owner desktop and docs-only mobile passed", flush=True)
     print("Stage 58 CI: explicit alternatives mode, exact distinct source lines, no auto-search, source clear, default reset on owner desktop and docs-only mobile passed", flush=True)
     print("Stage 63 CI: question examples absent for actual docs-only viewer without Q&A permission", flush=True)
+
+
+def check_keyword_passage_browser(port, ca, reviewer, password, citation, main, fixture_admin):
+    """Existing synthetic sessions only; actual keyboard, scope and workspace UX."""
+    from backend.app.core import auth
+
+    assert fixture_admin.execute("select current_database() as db,current_user as role,current_schema() as schema").fetchone() == {
+        "db": "opsrove_verify", "role": "opsrove_schema_admin", "schema": "opsrove_app",
+    }
+    assert fixture_admin.execute("select count(*) n from credentials where person=%s", ("Sam",)).fetchone()["n"] == 0
+    assert fixture_admin.execute("select count(*) n from sessions where person=%s", ("Sam",)).fetchone()["n"] == 0
+    memberships = fixture_admin.execute(
+        """select s.org,s.role,s.active,p.area,p.level from staff s join permissions p using(org,person)
+            where s.person=%s and p.module='knowledge' order by s.org,p.area""", ("Sam",),
+    ).fetchall()
+    assert len(memberships) == 8
+    assert all(row["active"] and (row["role"], row["level"]) ==
+               (("admin", 3) if row["org"] == "Cedar" else ("member", 2)) for row in memberships)
+    fixture_admin.commit()
+
+    docs = []
+    member_seeded = False
+    original = None
+    ops = ("passage-search", "passage-token-search", "document", "ask", "citation",
+           "save", "drop", "action", "actions", "upload", "remove")
+
+    def scope(runtime, org):
+        runtime.execute("select set_config('opsrove.tenant_id', %s, true)", (org,))
+
+    def seed(org, name, quote, term):
+        with main.connect() as runtime:
+            scope(runtime, org)
+            assert runtime.execute("select count(*) n from documents where org=%s and name=%s",
+                                   (org, name)).fetchone()["n"] == 0
+            doc = runtime.execute(
+                "insert into documents(org,name,body) values(%s,%s,%s) returning id",
+                (org, name, "# Current\n" + quote + "\n")).fetchone()["id"]
+            runtime.execute(
+                "insert into passages(org,doc,section,first_line,last_line,quote) values(%s,%s,%s,%s,%s,%s)",
+                (org, doc, "Current", 2, 2, quote))
+        docs.append((org, doc))
+        return dict(docId=doc, name=name, quote=quote, term=term)
+
+    def seed_scope_overflow():
+        lines = [f"pad65 {n:04d}" for n in range(4097)]
+        body = "\n".join(lines) + "\n"
+        name = "Fictional Keyword Scope65.md"
+        assert len(body.encode()) <= 65536
+        with main.connect() as runtime:
+            scope(runtime, "Cedar")
+            assert runtime.execute("select count(*) n from documents where org=%s and name=%s",
+                                   ("Cedar", name)).fetchone()["n"] == 0
+            doc = runtime.execute(
+                "insert into documents(org,name,body) values(%s,%s,%s) returning id",
+                ("Cedar", name, body)).fetchone()["id"]
+            assert runtime.execute(
+                "insert into passages(org,doc,section,first_line,last_line,quote) "
+                "select %s,%s,%s,ordinal::int,ordinal::int,quote "
+                "from unnest(%s::text[]) with ordinality as fixture(quote,ordinal)",
+                ("Cedar", doc, "Main", lines)).rowcount == 4097
+            assert runtime.execute("select count(*) n from passages where org=%s and doc=%s",
+                                   ("Cedar", doc)).fetchone()["n"] == 4097
+        docs.append(("Cedar", doc))
+
+    def snapshot():
+        results = {}
+        for org in ("Cedar", "Delta"):
+            with main.connect() as runtime:
+                scope(runtime, org)
+                counts = tuple(runtime.execute(f"select count(*) n from {table}").fetchone()["n"]
+                               for table in ("documents", "passages", "citations", "actions"))
+                usage = {r["operation"]: r["total"] for r in runtime.execute(
+                    "select operation,total from usage where org=%s and operation=any(%s)",
+                    (org, list(ops))).fetchall()}
+                audit = {(r["actor"], r["operation"]): r["n"] for r in runtime.execute(
+                    "select actor,operation,count(*) n from audit where org=%s and actor=any(%s) and operation=any(%s) group by actor,operation",
+                    (org, ["Mira", "Sam"], list(ops))).fetchall()}
+                results[org] = (counts, usage, audit)
+        return results
+
+    def verify_accounting(before, after, expected):
+        for org in ("Cedar", "Delta"):
+            assert after[org][0] == before[org][0], "Keyword UI changed documents, passages, citations or actions"
+            for op in ops:
+                assert after[org][1].get(op, 0) - before[org][1].get(op, 0) == sum(
+                    expected.get((org, who, op), 0) for who in ("Mira", "Sam"))
+                for who in ("Mira", "Sam"):
+                    assert (after[org][2].get((who, op), 0) - before[org][2].get((who, op), 0)
+                            == expected.get((org, who, op), 0))
+
+    def set_access(role, levels):
+        with main.connect() as runtime:
+            key = ("Cedar", "Mira")
+            assert runtime.execute("update staff set role=%s where org=%s and person=%s",
+                                   (role, *key)).rowcount == 1
+            for area, level in levels.items():
+                assert runtime.execute(
+                    "update permissions set level=%s where org=%s and person=%s and module='knowledge' and area=%s",
+                    (level, *key, area)).rowcount == 1
+
+    try:
+        cedar = seed("Cedar", "Fictional Keyword Browser65.md",
+                     "  BROWSER65, violet tray65! ", "browser65 tray65")
+        delta = seed("Delta", "Fictional Delta Keyword65.md",
+                     "  DeltaWord65, COBALT65. ", "deltaword65 cobalt65")
+        seed_scope_overflow()
+        fixture = dict(cedar=cedar, delta=delta)
+        before = snapshot()
+        check_trusted_browser(port, ca, reviewer, password, citation, "keyword-owner", keyword_fixture=fixture)
+        after = snapshot()
+        expected = {("Cedar", "Mira", "passage-token-search"): 3,
+                    ("Cedar", "Mira", "passage-search"): 1,
+                    ("Cedar", "Mira", "document"): 2}
+        verify_accounting(before, after, expected)
+
+        with main.connect() as runtime:
+            key = ("Cedar", "Mira")
+            role = runtime.execute("select role from staff where org=%s and person=%s", key).fetchone()["role"]
+            grants = {r["area"]: r["level"] for r in runtime.execute(
+                "select area,level from permissions where org=%s and person=%s and module='knowledge'", key).fetchall()}
+            assert role == "owner" and grants == {"module": 3, "docs": 3, "qa": 3, "actions": 3}
+            original = role, grants
+        try:
+            set_access("viewer", {"module": 1, "docs": 1, "qa": 0, "actions": 0})
+            before_mobile = snapshot()
+            check_trusted_browser(port, ca, reviewer, password, citation, "keyword-mobile", keyword_fixture=fixture)
+            verify_accounting(before_mobile, snapshot(), expected)
+        finally:
+            set_access(*original)
+
+        member_password = token_urlsafe(24)
+        auth.provision(fixture_admin, "Sam", member_password)
+        fixture_admin.commit()
+        member_seeded = True
+        before_workspace = snapshot()
+        check_trusted_browser(port, ca, reviewer, password, citation, "keyword-workspace",
+                              member_password=member_password, keyword_fixture=fixture)
+        verify_accounting(before_workspace, snapshot(), {
+            ("Cedar", "Sam", "passage-token-search"): 1,
+            ("Delta", "Sam", "passage-token-search"): 1,
+            ("Delta", "Sam", "document"): 1,
+        })
+        after_memberships = fixture_admin.execute(
+            """select s.org,s.role,s.active,p.area,p.level from staff s join permissions p using(org,person)
+                where s.person=%s and p.module='knowledge' order by s.org,p.area""", ("Sam",),
+        ).fetchall()
+        assert after_memberships == memberships, "Existing synthetic dual memberships changed"
+        fixture_admin.commit()
+    finally:
+        if original is not None:
+            set_access(*original)
+        fixture_admin.rollback()
+        if member_seeded:
+            fixture_admin.execute("delete from sessions where person=%s", ("Sam",))
+            fixture_admin.execute("delete from credentials where person=%s", ("Sam",))
+            fixture_admin.commit()
+        for org, doc in reversed(docs):
+            with main.connect() as runtime:
+                scope(runtime, org)
+                assert runtime.execute("delete from documents where org=%s and id=%s", (org, doc)).rowcount == 1
+    print("Stage 65 CI: actual owner desktop and docs-only mobile explicit keyboard keyword mode, real scoped source, actual oversize scope denial and recovery, mode/tab late isolation, unchanged literal Q&A and exact usage/audit passed", flush=True)
+    print("Stage 65 CI: existing synthetic member dual-workspace switch aborted held genuine old keyword response; new tenant exact source retained, no stale result, no auto-query or content side effects, exact accounting passed", flush=True)
 
 
 def check_literal_recovery_browser(port, ca, reviewer, password, citation, main):
@@ -2444,6 +2609,9 @@ def check_direct_tls(env, synthetic_password, fixture_admin=None):
             if os.getenv("OPS_CI_STAGE52_GRANT_RECOVERY") == "1":
                 assert fixture_admin is not None
                 check_grant_membership_recovery(port, ca, reviewer, synthetic_password, answer["citation"], main, fixture_admin)
+            if os.getenv("OPS_CI_STAGE65_KEYWORD_UI") == "1":
+                assert fixture_admin is not None
+                check_keyword_passage_browser(port, ca, reviewer, synthetic_password, answer["citation"], main, fixture_admin)
             if os.getenv("OPS_CI_STAGE53_FREE_QUOTA") == "1":
                 from backend.app.core import auth
                 from qualify_free_quota import check_free_quota
