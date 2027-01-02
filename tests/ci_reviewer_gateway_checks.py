@@ -1057,6 +1057,9 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                     "TLS_UNTRUSTED", "TLS_IMPORT", "TLS_NO_AUTH", "AUTH_BROWSER",
                     "AUTH_NAVIGATION", "LOGIN", "COOKIE", "FORM_MOUNT",
                     "ACTION_DRAFT_DISCARD", "ACTION_DRAFT_SAVE", "ACTION_EDIT_STATUS", "ACTION_FILTER_EXPORT", "ACTION_DELETE",
+                    "ACTION_FILTER_SEARCH", "ACTION_FILTER_OPEN_SELECT", "ACTION_FILTER_OPEN_EMPTY", "ACTION_FILTER_EMPTY_ASSERT",
+                    "ACTION_FILTER_DONE_SELECT", "ACTION_FILTER_DONE_VISIBLE", "ACTION_EXPORT_CLICK", "ACTION_EXPORT_EVENT",
+                    "ACTION_EXPORT_FILENAME", "ACTION_EXPORT_STREAM", "ACTION_EXPORT_BYTES", "ACTION_EXPORT_STATUS", "ACTION_EXPORT_RECEIPT",
                     "GRANT_OWNER_LOGIN", "GRANT_MEMBER_LOGIN", "GRANT_INITIAL_SOURCE", "GRANT_REVOKE", "GRANT_STALE_SOURCE",
                     "GRANT_DENY_READS", "GRANT_MEMBERSHIP_DISABLE", "GRANT_MEMBERSHIP_RESTORE",
                     "RECOVERY_ASK", "RECOVERY_NAVIGATE", "RECOVERY_BUSY_GATE", "RECOVERY_ENABLED", "RECOVERY_FOCUS", "RECOVERY_LITERAL", "RECOVERY_SOURCE", "RECOVERY_RETURN",
@@ -1083,11 +1086,16 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                 origins = (b"EVAL", b"UNCAUGHT", b"REJECTION")
                 terminals = {b"UNKNOWN", b"FAILED", b"FINISHED"}
                 errors = {}
+                blocked_route_kinds = set()
                 for line in (failure.stdout or b"").splitlines():
                     if line.startswith(b"OPSROVE_STAGE43_PHASE:"):
                         value = line[len(b"OPSROVE_STAGE43_PHASE:"):].decode("ascii", errors="replace")
                         if value in allowed:
                             last = value
+                    elif passage_mode == "manual-actions" and line.startswith(b"OPSROVE_STAGE56_BLOCKED_ROUTE:"):
+                        kind = line[len(b"OPSROVE_STAGE56_BLOCKED_ROUTE:"):]
+                        if kind in {b"SAME_ORIGIN_BLOB", b"OTHER"}:
+                            blocked_route_kinds.add(kind)
                     elif line.startswith(b"OPSROVE_STAGE43_ERROR:"):
                         parts = line[len(b"OPSROVE_STAGE43_ERROR:"):].split(b":")
                         if (len(parts) == 3 and parts[0] in origins and
@@ -1096,6 +1104,11 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                 # Fixed allowlisted markers only; never emit child output, error
                 # messages, stack traces, browser credentials or fixture data.
                 print(f"Stage 43 browser diagnostic: mode={passage_mode} phase={last}", flush=True)
+                if passage_mode == "manual-actions":
+                    for kind in sorted(blocked_route_kinds):
+                        print(f"Stage 56 browser blocked-route class: {kind.decode('ascii')}", flush=True)
+                    if not blocked_route_kinds:
+                        print("Stage 56 browser blocked-route class: NONE_OBSERVED", flush=True)
                 for origin in origins:
                     if origin in errors:
                         category, terminal = errors[origin]

@@ -97,6 +97,10 @@ async function withBrowser(acceptCredentials, task) {
       );
       if (safe) return route.continue();
       blocked.push(true);
+      if (passageMode === "manual-actions") {
+        const kind = url.protocol === "blob:" && url.origin === origin ? "SAME_ORIGIN_BLOB" : "OTHER";
+        writeSync(1, `OPSROVE_STAGE56_BLOCKED_ROUTE:${kind}\n`);
+      }
       return route.abort("blockedbyclient");
     });
     const page = await context.newPage();
@@ -230,26 +234,39 @@ if (passageMode === "manual-actions") {
     tracePhase("ACTION_FILTER_EXPORT");
     const statusFilter = page.getByLabel("Filter by status", { exact: true });
     const search = page.getByLabel("Search actions", { exact: true });
+    tracePhase("ACTION_FILTER_SEARCH");
     await search.fill("manual action 56");
+    tracePhase("ACTION_FILTER_OPEN_SELECT");
     await statusFilter.selectOption("open");
+    tracePhase("ACTION_FILTER_OPEN_EMPTY");
     await page.getByText("No actions match your filters.", { exact: true }).waitFor();
+    tracePhase("ACTION_FILTER_EMPTY_ASSERT");
     assert.equal(await heading.count(), 0);
     assert.equal(await page.getByRole("button", { name: "Download filtered actions CSV", exact: true }).isDisabled(), true);
+    tracePhase("ACTION_FILTER_DONE_SELECT");
     await statusFilter.selectOption("done");
+    tracePhase("ACTION_FILTER_DONE_VISIBLE");
     await heading.waitFor();
+    tracePhase("ACTION_EXPORT_CLICK");
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download filtered actions CSV", exact: true }).click();
+    tracePhase("ACTION_EXPORT_EVENT");
     const download = await downloadPromise;
     try {
+      tracePhase("ACTION_EXPORT_FILENAME");
       assert.equal(download.suggestedFilename(), "opsrove-actions.csv");
+      tracePhase("ACTION_EXPORT_STREAM");
       const stream = await download.createReadStream();
       assert.ok(stream);
       const chunks = [];
       for await (const chunk of stream) chunks.push(Buffer.from(chunk));
       const expected = '"Title","Description","Status","Assignee"\r\n' +
         '"Fictional manual action 56","\'=Fictional task, ""review""","done","Mira"\r\n';
+      tracePhase("ACTION_EXPORT_BYTES");
       assert.equal(Buffer.concat(chunks).toString("utf8"), expected);
+      tracePhase("ACTION_EXPORT_STATUS");
       await page.getByText("Download started for 1 action.", { exact: true }).waitFor();
+      tracePhase("ACTION_EXPORT_RECEIPT");
     } finally {
       await download.delete();
     }
