@@ -1482,6 +1482,16 @@ def check_direct_tls(env, synthetic_password, fixture_admin=None):
                     return request(port, trust, "GET", path, headers)
 
                 check_free_quota(get, send, post, caller, authorized, main, fixture_admin, auth)
+            if os.getenv("OPS_CI_STAGE54_SUBSCRIPTION_LIFECYCLE") == "1":
+                from backend.app.core import auth
+                from qualify_subscription_lifecycle import check_subscription_lifecycle
+
+                assert fixture_admin is not None
+
+                def get(path, headers):
+                    return request(port, trust, "GET", path, headers)
+
+                check_subscription_lifecycle(get, send, post, caller, authorized, answer["citation"], main, fixture_admin, auth)
             if os.getenv("OPS_CI_STAGE51_SESSION_LIFECYCLE") == "1":
                 from backend.app.core import auth
                 from qualify_reviewer_session_lifecycle import check_reviewer_session_lifecycle
