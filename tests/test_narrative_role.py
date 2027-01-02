@@ -77,3 +77,60 @@ class NarrativeRole(unittest.TestCase):
             result = service.knowledge(access, "ask", SimpleNamespace(question=question))
             self.assertIsNone(result["answer"])
             self.assertEqual(access.c.execute.call_count, expected_reads)
+
+
+    def test_role_specific_natural_questions_map_exact_literal_subject(self):
+        cases = (
+            ("Which role is responsible for the sample tray check?", "sample tray check", "team lead"),
+            ("WHICH ROLE IS RESPONSIBLE FOR THE LABEL-SHELF REVIEW?", "label-shelf review", "operations coordinator"),
+        )
+        for question, subject, role in cases:
+            with self.subTest(question=question):
+                field = subject + " responsible role"
+                self.assertEqual(service.question_field(question), field)
+                quote = f"The {field} is the {role}."
+                row = passage(quote)
+                self.assertIs(service.supported_passage(field, [row]), row)
+                access = Mock(o="Fictional Cedar")
+                access.c.execute.side_effect = [[row], SimpleNamespace(fetchone=lambda: {"id": 25})]
+                self.assertEqual(service.knowledge(access, "ask", SimpleNamespace(question=question)),
+                                 {"answer": quote + " [25]", "citation": 25})
+                self.assertEqual([c.args for c in access.require.call_args_list], [("qa", 2), ("docs", 1)])
+                self.assertEqual(access.c.execute.call_args_list[0].args[1], (access.o,))
+
+    def test_role_paraphrase_near_misses_abstain_before_reads(self):
+        for question in (
+            "Who is responsible for the sample tray check?",
+            "Which person is responsible for the sample tray check?",
+            "Which role is responsible for the sample tray check or shelf review?",
+            "Which role is responsible for the emergency exit?",
+            "Which role is responsible for the password reset?",
+            "Which role is responsible for the sample tray check if approved?",
+            "Which role is responsible for the sample tray check",
+            "Which role is responsible for the " + "a" * 45 + "?",
+        ):
+            with self.subTest(question=question):
+                access = Mock(o="Fictional Cedar")
+                result = service.knowledge(access, "ask", SimpleNamespace(question=question))
+                self.assertEqual(result, {"answer": None, "reason": "No single explicit fact supports this question."})
+                access.c.execute.assert_not_called()
+
+    def test_natural_role_rejects_non_role_value_negation_context_and_conflict(self):
+        field = service.question_field("Which role is responsible for the sample tray check?")
+        quote = "The sample tray check responsible role is the team lead."
+        for unsupported in (
+            [passage(quote.replace("is the", "is not the"))],
+            [passage(quote[:-1] + " if assigned.")],
+            [passage(quote.replace("team lead", "Alex"))],
+            [passage(quote, section="Draft")],
+            [passage(quote), passage(quote.replace("team lead", "shift manager"), doc=2)],
+            [passage(field + ": 06:30")],
+            [passage(field + ": 4 hours")],
+        ):
+            with self.subTest(unsupported=unsupported):
+                self.assertIsNone(service.supported_passage(field, unsupported))
+                access = Mock(o="Fictional Cedar")
+                access.c.execute.return_value = unsupported
+                result = service.knowledge(access, "ask", SimpleNamespace(question="Which role is responsible for the sample tray check?"))
+                self.assertIsNone(result["answer"])
+                self.assertEqual(access.c.execute.call_count, 1)

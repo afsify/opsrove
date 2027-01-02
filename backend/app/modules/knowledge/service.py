@@ -124,6 +124,18 @@ def question_field(question):
     for pattern, field in PARAPHRASE_FIELDS:
         if re.fullmatch(pattern, question, re.IGNORECASE | re.ASCII):
             return field
+    # A role-specific natural question with an exact literal subject can map
+    # to the already qualified responsible-role relation. Do not interpret
+    # "who" as a person, or infer a role from general instructions.
+    role = re.fullmatch(
+        r"which role is responsible for the ([a-z][a-z0-9]*(?:[ -][a-z0-9]+)*)\?",
+        question, re.IGNORECASE | re.ASCII,
+    )
+    if role:
+        subject = role[1].lower()
+        if (len(subject) <= 44 and not subject.endswith(" responsible role")
+                and not excluded_form_context(subject)):
+            return f"{subject} responsible role"
     return None
 
 
@@ -341,7 +353,9 @@ def supported_passage(field, rows):
         return None if excluded_prerequisite_context(row["section"]) else row
     if REQUIRED_ACKNOWLEDGEMENT.fullmatch(row["quote"]):
         return None if excluded_acknowledgement_context(row["section"]) else row
-    if field.endswith((" prerequisite", " required acknowledgement")):
+    # A responsible-role question must never inherit the generic structured
+    # clock/duration allowlist (e.g. a time mislabelled as a role).
+    if field.endswith((" responsible role", " prerequisite", " required acknowledgement")):
         return None
     if not re.fullmatch(
         r"(?:[01][0-9]|2[0-3]):[0-5][0-9](?: IST)?\.?"
