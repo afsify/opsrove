@@ -113,6 +113,38 @@ async function withBrowser(acceptCredentials, task) {
   }
 }
 
+async function verifyQuestionExamples(page, count) {
+  const question = page.getByLabel("Question", { exact: true });
+  await question.waitFor();
+  const beforeText = await question.inputValue();
+  const observed = ["ask", "passage-search", "citation", "save", "drop", "actions", "action", "upload", "remove"];
+  const before = observed.map(count);
+  const guide = page.locator('details[aria-label="Fictional question examples"]');
+  await guide.waitFor();
+  assert.equal(await guide.count(), 1);
+  assert.equal(await guide.getAttribute("open"), null);
+  const summary = guide.locator("summary");
+  await summary.click();
+  assert.notEqual(await guide.getAttribute("open"), null);
+  await guide.getByText("These fictional examples illustrate supported wording, not facts or answers from your documents.", { exact: false }).waitFor();
+  assert.equal(await guide.locator("li").count(), 4);
+  for (const phrase of [
+    "Which role is responsible for the parcel review?",
+    "By what time is the label review due?",
+    "How many boxes can the parcel shelf hold?",
+    "How often should the paper tray be inspected?",
+  ]) {
+    await guide.getByText(phrase, { exact: true }).waitFor();
+  }
+  assert.equal(await guide.locator("a, input, button, form").count(), 0);
+  assert.equal(await question.inputValue(), beforeText);
+  assert.deepEqual(observed.map(count), before);
+  await summary.click();
+  assert.equal(await guide.getAttribute("open"), null);
+  assert.equal(await question.inputValue(), beforeText);
+  assert.deepEqual(observed.map(count), before);
+}
+
 tracePhase("TLS_UNTRUSTED");
 await withBrowser(false, async (page) => {
   await assert.rejects(page.goto(origin), /ERR_CERT_AUTHORITY_INVALID/);
@@ -158,6 +190,9 @@ if (passageMode === "manual-actions") {
     await page.getByRole("heading", { name: "Team workspace", exact: true }).waitFor();
     const cookie = (await context.cookies(origin + "/api/session")).find(item => item.name === "opsrove_sid");
     assert.ok(cookie?.secure && cookie.httpOnly && cookie.sameSite === "Strict");
+    tracePhase("QUESTION_EXAMPLES");
+    await page.getByRole("button", { name: "Q&A", exact: true }).click();
+    await verifyQuestionExamples(page, count);
     const question = "What is the dock inventory deadline?";
     const fromAnswer = async () => {
       await page.getByRole("button", { name: "Q&A", exact: true }).click();
@@ -443,8 +478,10 @@ if (passageMode === "manual-actions") {
     tracePhase("COOKIE");
     const cookie = (await context.cookies(origin + "/api/session")).find(item => item.name === "opsrove_sid");
     assert.ok(cookie?.secure && cookie.httpOnly && cookie.sameSite === "Strict");
-    tracePhase("RECOVERY_ASK");
+    tracePhase("QUESTION_EXAMPLES");
     await page.getByRole("button", { name: "Q&A", exact: true }).click();
+    await verifyQuestionExamples(page, count);
+    tracePhase("RECOVERY_ASK");
     const question = "Where should we put the amber parcel tray?";
     await page.getByLabel("Question", { exact: true }).fill(question);
     const recoveryButton = page.getByRole("button", { name: "Find matching passages", exact: true });
@@ -454,6 +491,11 @@ if (passageMode === "manual-actions") {
     assert.deepEqual(askPayloads, [{ question }]);
     assert.equal(count("passage-search"), 0);
     assert.equal(count("citation"), 0);
+    tracePhase("QUESTION_EXAMPLES_ABSTENTION");
+    await verifyQuestionExamples(page, count);
+    assert.deepEqual(askPayloads, [{ question }]);
+    await page.getByRole("heading", { name: "Insufficient evidence", exact: true }).waitFor();
+    assert.equal(await recoveryButton.isVisible(), true);
     tracePhase("RECOVERY_NAVIGATE");
     const form = page.getByRole("form", { name: "Passage search" });
     const field = form.getByLabel("Passage text");
@@ -650,6 +692,7 @@ if (passageMode === "manual-actions") {
       await page.getByRole("button", { name: "Q&A", exact: true }).click();
       await page.getByText("Access is disabled for this area.", { exact: true }).waitFor();
       assert.equal(await source.count(), 0);
+      assert.equal(await page.locator('details[aria-label="Fictional question examples"]').count(), 0);
       tracePhase("VIEWER_RETURN");
       await page.getByRole("button", { name: "documents", exact: true }).click();
       await field.waitFor();

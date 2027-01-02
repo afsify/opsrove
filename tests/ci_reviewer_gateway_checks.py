@@ -1729,6 +1729,7 @@ def check_trusted_browser(port, ca, reviewer, password, citation, passage_mode=N
                     "GRANT_OWNER_LOGIN", "GRANT_MEMBER_LOGIN", "GRANT_INITIAL_SOURCE", "GRANT_REVOKE", "GRANT_STALE_SOURCE",
                     "GRANT_DENY_READS", "GRANT_MEMBERSHIP_DISABLE", "GRANT_MEMBERSHIP_RESTORE",
                     "RECOVERY_ASK", "RECOVERY_NAVIGATE", "RECOVERY_BUSY_GATE", "RECOVERY_ENABLED", "RECOVERY_FOCUS", "RECOVERY_LITERAL", "RECOVERY_SOURCE", "RECOVERY_RETURN",
+                    "QUESTION_EXAMPLES", "QUESTION_EXAMPLES_ABSTENTION",
                     "TYPE_NO_AUTO", "FIRST_SUBMIT", "FIRST_RESULT_COUNT", "FIRST_RESULT_METADATA",
                     "SCOPE_SELECT", "SCOPE_EMPTY", "SCOPE_FILTERED", "SCOPE_CLEAR",
                     "MULTI_LITERAL", "MULTI_LITERAL_EMPTY", "MULTI_LITERAL_CLEAR",
@@ -1869,6 +1870,7 @@ def check_passage_search_browser(port, ca, reviewer, password, citation, main):
     print("Stage 46 CI: explicit browser scope selection, no auto-search, exact restricted matches, empty and reset on owner desktop and docs-only mobile passed", flush=True)
     print("Stage 57 CI: explicit two-phrase narrowing, exact source open, no auto-search, empty intersection and clear on owner desktop and docs-only mobile passed", flush=True)
     print("Stage 58 CI: explicit alternatives mode, exact distinct source lines, no auto-search, source clear, default reset on owner desktop and docs-only mobile passed", flush=True)
+    print("Stage 63 CI: question examples absent for actual docs-only viewer without Q&A permission", flush=True)
 
 
 def check_literal_recovery_browser(port, ca, reviewer, password, citation, main):
@@ -1917,6 +1919,7 @@ def check_literal_recovery_browser(port, ca, reviewer, password, citation, main)
                 runtime.execute("select set_config('opsrove.tenant_id', %s, true)", ("Cedar",))
                 assert runtime.execute("delete from documents where org=%s and id=%s", ("Cedar", doc)).rowcount == 1
     print("Stage 50 CI: unsupported question recovery, explicit blank focused literal search, scoped exact source, restored abstention without re-ask, audit and no answer/action side effects passed", flush=True)
+    print("Stage 63 CI: mobile static wording examples visible and explicitly expanded, question/abstention unchanged, no auto-request or side effect", flush=True)
 
 
 def check_grant_membership_recovery(port, ca, reviewer, owner_password, citation, main, fixture_admin):
@@ -2050,6 +2053,7 @@ def check_manual_action_lifecycle(port, ca, reviewer, password, citation, main):
             runtime.execute("delete from actions where org=%s and title=%s and citation=%s",
                             ("Cedar", title, citation))
     print("Stage 56 CI: explicit verified citation draft/discard without writes, manual save/edit, actual persisted action and tenant denial, filtered formula-safe local CSV download, confirmed delete and exact accounting passed", flush=True)
+    print("Stage 63 CI: authorized owner desktop static examples visible, no automatic Q&A/search/action or question change", flush=True)
 
 
 def check_direct_tls(env, synthetic_password, fixture_admin=None):

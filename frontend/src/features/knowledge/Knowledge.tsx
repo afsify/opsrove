@@ -412,6 +412,19 @@ export function Knowledge({
             <button disabled={search.phase === "loading"}>Find evidence</button>
           </form>
         )}
+        {level >= 2 && docsLevel >= 1 && !suggestionsDenied && (
+          <details aria-label="Fictional question examples">
+            <summary>Question wording examples</summary>
+            <p>These fictional examples illustrate supported wording, not facts or answers from your documents. Replace the subject with the exact text in your SOP. No question is sent until you submit Find evidence.</p>
+            <ul>
+              <li><b>Responsible role:</b> <q>Which role is responsible for the parcel review?</q> Source label: parcel review responsible role.</li>
+              <li><b>Clock deadline:</b> <q>By what time is the label review due?</q> Source label: label review deadline, with a clock time.</li>
+              <li><b>Physical capacity:</b> <q>How many boxes can the parcel shelf hold?</q> Source label: parcel shelf capacity, with an explicit count in boxes.</li>
+              <li><b>Inspection frequency:</b> <q>How often should the paper tray be inspected?</q> Source label: paper tray inspection interval, with a duration in days, hours or minutes.</li>
+            </ul>
+            <p>Only one unambiguous, current source supports an answer. If evidence is missing or conflicting, edit your question or find matching passages.</p>
+          </details>
+        )}
         {search.phase === "loading" && (
           <p role="status">Searching your documents…</p>
         )}
